@@ -119,8 +119,11 @@ def initialize(local, worker=None):
     return local.gateway.mediator.handle((worker or local.rules).principal, REQUEST)
 
 
-def injected(local, worker=None):
-    return initialize(local, worker)["result"].get("instructions", "")
+def injected(local, worker=None, *, clock=None):
+    with pytest.MonkeyPatch.context() as patch:
+        if clock is not None:
+            patch.setattr(checks, "monotonic", clock)
+        return initialize(local, worker)["result"].get("instructions", "")
 
 
 def lock_exclusively(conn, wait=10.0):
@@ -514,32 +517,71 @@ def test_each_connection_and_statement_uses_remaining_time(local, monkeypatch):
     assert checks._deadline.get() is None
 
 
-@pytest.mark.timing
-def test_sql_work_is_interrupted_and_expired_transaction_rolls_back(local):
+def test_expired_deadline_rejects_connection_before_sql(local, monkeypatch):
+    now = [0.0]
+    monkeypatch.setattr(checks, "monotonic", lambda: now[0])
+
+    def unexpected_connect(*_args, **_kwargs):
+        pytest.fail("an expired deadline must not open SQLite")
+
+    monkeypatch.setattr(checks, "connect", unexpected_connect)
+    with pytest.raises(TimeoutError, match="rules deadline expired"):
+        with checks.deadline(0.01):
+            now[0] += 0.011
+            with checks.connection(local.directory / "rules.sqlite3"):
+                pytest.fail("an expired deadline must not reach SQL")
+    assert checks._deadline.get() is None
+
+
+def test_sql_work_is_interrupted_and_expired_transaction_rolls_back(local, monkeypatch):
+    now, progressed = [0.0], []
+
+    def clock():
+        return now[0]
+
+    monkeypatch.setattr(checks, "monotonic", clock)
     local.owner.create("*", "visible", "limit")
     before = local.rules.store.seq
-    with pytest.raises(sqlite3.OperationalError, match="interrupted"):
-        with checks.deadline(0.01), checks.connection(local.directory / "rules.sqlite3") as conn:
-            conn.execute(
-                "WITH RECURSIVE n(x) AS (VALUES(0) UNION ALL SELECT x+1 FROM n WHERE x<100000000) "
-                "SELECT sum(x) FROM n"
-            ).fetchone()
-    with pytest.raises(TimeoutError):
+    install_progress = checks._DeadlineConnection.set_progress_handler
+
+    def expire_during_sql(conn, callback, steps):
+        def expired():
+            progressed.append(True)
+            now[0] += 0.011
+            return callback()
+
+        install_progress(conn, expired, steps)
+
+    # Keep the production progress handler: advance time only when SQLite calls it.
+    with monkeypatch.context() as patch:
+        patch.setattr(checks._DeadlineConnection, "set_progress_handler", expire_during_sql)
+        with pytest.raises(sqlite3.OperationalError, match="interrupted"):
+            with (
+                checks.deadline(0.01),
+                checks.connection(local.directory / "rules.sqlite3") as conn,
+            ):
+                conn.execute(
+                    "WITH RECURSIVE n(x) AS (VALUES(0) UNION ALL SELECT x+1 FROM n WHERE x<10000) "
+                    "SELECT sum(x) FROM n"
+                ).fetchone()
+    assert progressed
+    with pytest.raises(TimeoutError, match="rules deadline expired"):
         with (
             checks.deadline(0.01),
             checks.connection(local.directory / "rules.sqlite3", write=True) as conn,
         ):
             conn.execute("BEGIN IMMEDIATE")
             conn.execute("UPDATE meta SET value=value+1 WHERE key='seq'")
-            end = checks._deadline.set(0)
-            try:
-                with pytest.raises(TimeoutError):
-                    conn.commit()
-                conn.rollback()
-            finally:
-                checks._deadline.reset(end)
-            raise TimeoutError()
-    assert quoted_rules(injected(local)) == ["visible"]
+            assert (
+                conn.execute("SELECT value FROM meta WHERE key='seq'").fetchone()[0] == before + 1
+            )
+            now[0] += 0.011
+            with pytest.raises(TimeoutError, match="rules deadline expired"):
+                conn.commit()
+            conn.rollback()
+            assert not conn.in_transaction
+    assert checks._deadline.get() is None
+    assert quoted_rules(injected(local, clock=clock)) == ["visible"]
     assert local.rules.store.seq == before
 
 
