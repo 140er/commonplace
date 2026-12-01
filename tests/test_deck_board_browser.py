@@ -309,3 +309,21 @@ def test_drawer_literal_text_and_resting_sections(browser):
         assert drawer.locator("[data-context-text]").inner_text() == f"Context {text}"
     finally:
         page.close()
+
+
+def test_building_card_state_word_takes_its_phase_colour_and_one_strip_moves(browser):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    try:
+        open_board(page)
+        word = page.locator('.card[data-card="3"] [data-card-state]')
+        assert word.inner_text() == "Building"
+        assert word.evaluate("el => getComputedStyle(el).color") == "rgb(127, 178, 240)"
+        idle = page.locator('.card[data-card="4"] [data-card-state]')
+        assert idle.evaluate("el => getComputedStyle(el).color") != "rgb(127, 178, 240)"
+        assert page.locator(".deck-board .card .dk-progress").count() == 1
+        assert page.locator('.card[data-card="3"] .dk-field[data-live="true"]').count() == 1
+        assert page.locator('.card[data-card="3"] .dk-field canvas').evaluate(
+            "c => c.width > 0 && c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v > 0)"
+        )
+    finally:
+        page.close()

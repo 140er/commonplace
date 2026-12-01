@@ -49,18 +49,21 @@ export const fieldHTML = ({ phase = '', state = 'running', live = state === 'run
 const logHTML = (stamp, text) => text ? `<p class="dk-log">${stamp ? `<time>${e(stamp)}</time> ` : ''}<span>${e(text)}</span></p>` : '';
 
 /**
- * The large card of the active item. `body` is extra markup (already escaped) after the log line;
+ * The large card of the active item. `meta` is one quiet line under the log (links, a wait), `body` is more markup;
+ * both are already escaped.
  * `attrs` is extra attributes for the root.
  */
-export function cardHTML({ state = 'running', phase = '', title, time = '', live = null, stamp = '', log = '', field = true, progress = null, body = '', attrs = '', label = '' }) {
+export function cardHTML({ state = 'running', phase = '', title, time = '', live = null, stamp = '', log = '', field = true, progress = null, meta = '', body = '', attrs = '', label = '' }) {
   const words = label || `${title}${time ? `, ${time}` : ''}`;
-  return `<article class="dk-card" data-state="${e(state)}"${phaseAttr(phase)}${attrs} aria-label="${e(words)}"><header class="dk-head">${markHTML(state)}<h4>${e(title)}</h4>${timeHTML(time, live)}</header>${field ? fieldHTML({ phase, state, progress }) : ''}${logHTML(stamp, log)}${body}</article>`;
+  return `<article class="dk-card" data-state="${e(state)}"${phaseAttr(phase)}${attrs} aria-label="${e(words)}"><header class="dk-head">${markHTML(state)}<h4>${e(title)}</h4>${timeHTML(time, live)}</header>${field ? fieldHTML({ phase, state, progress }) : ''}${logHTML(stamp, log)}${meta ? `<p class="dk-meta">${meta}</p>` : ''}${body}</article>`;
 }
 /** The header strip of a finished item. With a `body` it opens to show it; without one it is plain. */
-export function stripHTML({ state = 'pass', phase = '', title, time = '', body = '', attrs = '' }) {
+export function stripHTML({ state = 'pass', phase = '', title, time = '', note = '', body = '', attrs = '' }) {
   const head = `${markHTML(state)}<h4>${e(title)}</h4>${timeHTML(time)}`;
-  return body ? `<details class="dk-strip" data-state="${e(state)}"${phaseAttr(phase)}${attrs}><summary class="dk-head">${head}</summary><div class="dk-strip-body">${body}</div></details>`
-    : `<div class="dk-strip" data-state="${e(state)}"${phaseAttr(phase)}${attrs}><div class="dk-head">${head}</div></div>`;
+  // A `note` is one truncated line under the header, so the reason shows without opening the strip.
+  const line = note ? `<p class="dk-note">${e(note)}</p>` : '';
+  return body ? `<details class="dk-strip" data-state="${e(state)}"${phaseAttr(phase)}${attrs}><summary><span class="dk-head">${head}</span>${line}</summary><div class="dk-strip-body">${body}</div></details>`
+    : `<div class="dk-strip" data-state="${e(state)}"${phaseAttr(phase)}${attrs}><div class="dk-head">${head}</div>${line}</div>`;
 }
 /** How many finished items show behind the active card. Older ones fade out. */
 export const VISIBLE_STRIPS = 3;
@@ -87,7 +90,7 @@ export function summaryHTML({ state = 'pass', phase = 'green', title, total = ''
   return `<article class="dk-card dk-summary" data-state="${e(state)}"${phaseAttr(phase)}${attrs} aria-label="${e(`${title}${total ? `, ${total}` : ''}`)}"><header class="dk-head">${markHTML(state)}<h4>${e(title)}</h4>${timeHTML(total)}</header>${steps.length ? `<ul class="dk-steps">${steps.map(chip).join('')}</ul>` : ''}${logHTML(stamp, log)}</article>`;
 }
 /** A compact progress strip: a slim field with the phase word beside it. Used on board cards and in the drawer. */
-export const progressHTML = ({ phase, label, state = 'running', progress = null }) => `<div class="dk-progress"${phaseAttr(phase)} role="img" aria-label="${e(label)}">${fieldHTML({ phase, state, progress, slim: true })}</div>`;
+export const progressHTML = ({ phase, label, state = 'running', progress = null, live = state === 'running' }) => `<div class="dk-progress"${phaseAttr(phase)} role="img" aria-label="${e(label)}">${fieldHTML({ phase, state, progress, live, slim: true })}</div>`;
 
 // ── Motion: the progress fields and the live durations ──
 const STEP = 7, SLIM_STEP = 4;

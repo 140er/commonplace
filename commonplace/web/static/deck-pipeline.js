@@ -77,6 +77,12 @@ export function stepLog(step, pr) {
   }
   return STATE_WORDS[state] || '';
 }
+// The quiet line under a step's log: where to read more (gate verdict, check log) and how long it waited before it began.
+function stepMeta(step, pr) {
+  const wait = step.wait, parts = [linkHTML(step, pr)];
+  if (wait && !wait.overlap && wait.seconds >= 5) parts.push(e(wait.ongoing ? `waiting ${duration(wait.seconds)} so far` : `waited ${duration(wait.seconds)} before it`));
+  return parts.filter(Boolean).join(' · ');
+}
 // The steps that happened, in flow order; a step that was skipped or never started is not a card.
 const happened = pr => pr.steps.filter(step => step.present && step.state !== 'skipped');
 const stripOf = step => stripHTML({ state: stepState(step), phase: stepPhase(step), title: step.label, time: duration(step.duration), attrs: ` data-step="${e(step.step)}"` });
@@ -98,10 +104,12 @@ export function deckHTML(pr) {
   const active = steps.find(step => step.step === pr.current_step) || steps.findLast(step => step.state === 'fail') || steps.at(-1);
   const before = steps.slice(0, steps.indexOf(active));
   const state = stepState(active), running = state === 'running';
+  // The field fills only for what is done: a running step travels, a queued or not yet started one stays empty.
+  const progress = running ? null : state === 'pass' || state === 'fail' ? 1 : 0;
   const front = cardHTML({
     state, phase: stepPhase(active), title: active.label, time: duration(active.duration), live: running ? active.duration ?? 0 : null,
     stamp: clock(active.end || active.start || active.queued_at || active.last_at), log: stepLog(active, pr),
-    progress: running ? null : state === 'fail' ? 1 : steps.length / pr.steps.length, attrs: ` data-step="${e(active.step)}"`,
+    progress, meta: stepMeta(active, pr), attrs: ` data-step="${e(active.step)}"`,
   });
   return stackHTML({ strips: before.map(stripOf), front, label });
 }

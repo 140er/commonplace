@@ -26,7 +26,10 @@ export function stateWord(card, me, needs) {
 // those also get a slim progress strip. A state with no colour (Ready, On hold) shows none.
 const STATE_PHASE = { Building: 'blue', Checking: 'pink', 'In review': 'violet', 'Needs you': 'gold', Live: 'green' };
 const phaseAttr = word => STATE_PHASE[word] ? ` data-phase="${STATE_PHASE[word]}"` : '';
-const stateProgress = word => word === 'Building' || word === 'Checking' ? progressHTML({ phase: STATE_PHASE[word], label: `${word}: work is moving` }) : '';
+const moves = word => word === 'Building' || word === 'Checking';
+// Only one strip on the board moves at a time (the selected card's, else the first); the others are still dots, so a column of
+// Building cards does not pulse in lockstep.
+const stateProgress = (word, live = true) => moves(word) ? progressHTML({ phase: STATE_PHASE[word], label: `${word}: work is moving`, live }) : '';
 // The state line of the card drawer: a coloured dot, the state word, the stored status, and the progress strip while work moves.
 export function stateLine(card, me, reserved = '') {
   const word = stateWord(card, me), tone = needsOwner(card, me) ? 'waiting' : card.status === 'done' ? 'live' : 'idle';
@@ -57,7 +60,7 @@ const columns = [['todo', 'Waiting on you', 'waiting'], ['doing', 'Active', 'bus
 const reservedLine = card => card.reserved_for ? `<p class="card-reserved" data-reserved-for>Reserved for ${e(card.reserved_for)}</p>` : '';
 function cardHTML(card, options, first) {
   const selected = options.selected === card.number, name = botName(card, options), word = stateWord(card, options.me);
-  return `<article class="card${needsOwner(card, options.me) ? ' is-you' : ''}${selected ? ' is-selected' : ''}"${phaseAttr(word)} data-card="${e(card.number)}" data-key="${e(card.number)}" draggable="true" tabindex="${first || selected ? 0 : -1}" aria-label="${e(cardTitle(card.title))}"${selected ? ' aria-current="true"' : ''}><div class="card-top"></div><h3><a href="#/card/${e(card.number)}" tabindex="-1">${e(cardTitle(card.title))}</a></h3><div class="card-meta">${avatar(name)}<span class="deck-board-bot">${e(name)}</span><span aria-hidden="true">·</span><span data-card-state>${e(word)}</span>${word === 'In review' ? '' : `<span aria-hidden="true">·</span><span data-card-status>${e(STATUS_NAMES[card.status] || card.status)}</span>`}</div>${stateProgress(word)}${reservedLine(card)}${snoozedLine(card)}</article>`;
+  return `<article class="card${needsOwner(card, options.me) ? ' is-you' : ''}${selected ? ' is-selected' : ''}"${phaseAttr(word)} data-card="${e(card.number)}" data-key="${e(card.number)}" draggable="true" tabindex="${first || selected ? 0 : -1}" aria-label="${e(cardTitle(card.title))}"${selected ? ' aria-current="true"' : ''}><div class="card-top"></div><h3><a href="#/card/${e(card.number)}" tabindex="-1">${e(cardTitle(card.title))}</a></h3><div class="card-meta">${avatar(name)}<span class="deck-board-bot">${e(name)}</span><span aria-hidden="true">·</span><span data-card-state>${e(word)}</span>${word === 'In review' ? '' : `<span aria-hidden="true">·</span><span data-card-status>${e(STATUS_NAMES[card.status] || card.status)}</span>`}</div>${stateProgress(word, options.moving === card.number)}${reservedLine(card)}${snoozedLine(card)}</article>`;
 }
 // Just after Add card: say which column holds the new card and the state the server gave it (the Deck has no
 // Todo column), read from the card itself so a queue that has not caught up cannot name another place; else the usual intro.
@@ -67,6 +70,8 @@ function boardNotice(cards, columns, { added, me, board }) {
   return card ? `<p class="deck-board-intro" role="status" data-board-added>${e(addedNotice(card, me))}</p>` : (board?.name ? `<p class="deck-board-intro"><b class="deck-board-name">${e(board.name)}</b><a class="deck-board-switch" href="#/boards" aria-label="Switch project">Switch project<svg class="i" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></a></p>` : '<p class="deck-board-intro">Every card follows its change from idea to live.</p>');
 }
 export function deckBoardView({ cards = [], filter = 'all', form = '', sheet = true, column = '', steps = '', ...options }) {
+  const moving = (cards.find(card => card.number === options.selected && moves(stateWord(card, options.me))) || cards.find(card => moves(stateWord(card, options.me))))?.number;
+  options.moving = moving;
   const backlog = cards.filter(card => card.status === 'backlog' && !needsOwner(card, options.me));
   const count = status => cards.filter(card => (card.status !== 'backlog' || needsOwner(card, options.me)) && boardGroup(card, options.me) === status).length;
   // The Needs you column counts this project; Today counts every project. When they differ, say so in words.

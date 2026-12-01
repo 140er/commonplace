@@ -292,3 +292,29 @@ def test_reduced_motion_draws_the_field_still(pw):
             assert painted, motion
         finally:
             browser.close()
+
+
+CONTRAST = """() => {
+  const pixel = css => { const c = document.createElement('canvas').getContext('2d'); c.fillStyle = css; c.fillRect(0, 0, 1, 1); return c.getImageData(0, 0, 1, 1).data; };
+  const luminance = ([r, g, b]) => [r, g, b].map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }).reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+  const ratio = (a, b) => { const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
+  return [...document.querySelectorAll('.dk-layer .dk-strip')].flatMap(strip => {
+    const layer = strip.closest('.dk-layer'), back = pixel(getComputedStyle(strip).backgroundColor);
+    return [...strip.querySelectorAll('h4, .dk-time')].map(el => ({ depth: layer.dataset.depth, text: el.textContent.trim(), ratio: ratio(pixel(getComputedStyle(el).color), back), opacity: Number(getComputedStyle(layer).opacity) }));
+  });
+}"""
+
+
+def test_stacked_strips_keep_their_words_readable_at_every_depth(pw):
+    for answer in (FIXTURE, failed_answer()):
+        browser, page = browser_page(pw, 1280)
+        try:
+            mount(page, answer)
+            rows = page.evaluate(CONTRAST)
+            assert {row["depth"] for row in rows} >= {"1", "2", "3"}, rows
+            for row in rows:
+                if row["depth"] != "4":  # the fourth strip is faded out and hidden
+                    assert row["ratio"] >= 4.5, row
+                    assert row["opacity"] == 1, row
+        finally:
+            browser.close()

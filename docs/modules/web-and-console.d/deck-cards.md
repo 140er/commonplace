@@ -6,7 +6,7 @@
 
   - Only data the client already has is drawn: step states, times and details from `GET /api/pipeline/prs`, jobs and run ledger rows from `GET /api/card-starts`, and the card's own state. Nothing new is requested from the server, and no stored value changes.
   - The Pipeline shows each pull request as a deck: the active, or last, step as a large card, earlier steps as strips behind it (the nearest three show, older ones fade), a summary card with every step's duration and the total for a deployed pull request, and a failed step turning its own card red with the reason in the log line (no dialog). The earlier step blocks, links and waits stay under "All steps and waits".
-  - A card's Runs list in the Deck look shows a running run as the active card (a start that is waiting or unclear shows a still field with its Cancel or choice) and finished runs as strips; the nearest three stack, older ones fold into "earlier runs", and every control and word stays. The Classic look is unchanged.
+  - A card's Runs list in the Deck look shows a running run as the active card (a start that is waiting or unclear shows a still field with its Cancel or choice) and finished runs as strips (a clean finish is only a strip; a failure or a start with no reported end is the card in front, still, with its reason; failed strips show the reason on a second line); the nearest three stack, older ones fold into "earlier runs", and every control and word stays. The Classic look is unchanged.
   - A board card shows its state word in the phase colour, and while work moves (Building, Checking) a slim progress strip; the card drawer state line does the same. "Move to…" and every other control are untouched.
   - The progress field moves only for a started run or a step that is running. With `prefers-reduced-motion` it is drawn once as still dots, the running mark does not pulse and transitions are off. The style sheet applies to the Deck look only.
 
@@ -16,4 +16,4 @@
 
 - **How it fails:**
 
-  - A progress field that cannot draw (no canvas, a hidden box) stays empty and the card still shows its words, time and log line. A step with no recorded reason still says which step failed and after how long. A run nobody reported on is shown as a finished strip, never as running.
+  - A progress field that cannot draw (no canvas, a hidden box) stays empty and the card still shows its words, time and log line. A step with no recorded reason still says which step failed and after how long. A start with no reported end is shown as running only while its card is being worked on; otherwise it is a still card saying no end was reported.

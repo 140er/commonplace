@@ -7,7 +7,7 @@
   --dk-spring: cubic-bezier(.34, 1.4, .64, 1); --dk-glide: cubic-bezier(.22, 1, .36, 1);
   --dk-edge: rgba(255, 255, 255, .09);
 }
-:root[data-ui="deck"] :is(.dk-card, .dk-strip, .dk-field, .dk-progress, .dk-dot, .deck-board-dot, [data-card-state]) { --dk-c: var(--ink3); }
+:root[data-ui="deck"] :is(.dk-card, .dk-strip, .dk-field, .dk-progress, .deck-board-dot) { --dk-c: var(--ink3); }
 :root[data-ui="deck"] [data-phase="blue"] { --dk-c: var(--dk-blue); }
 :root[data-ui="deck"] [data-phase="violet"] { --dk-c: var(--dk-violet); }
 :root[data-ui="deck"] [data-phase="pink"] { --dk-c: var(--dk-pink); }
@@ -18,9 +18,10 @@
 /* The stack: strips sit behind the front card, each a little narrower and fainter, only the header peeking out. */
 :root[data-ui="deck"] .dk-stack { display: flex; flex-direction: column; min-width: 0; max-width: 720px; }
 :root[data-ui="deck"] .dk-layer { position: relative; height: 26px; min-width: 0; transition: opacity 320ms var(--dk-glide), margin 360ms var(--dk-spring), height 360ms var(--dk-spring); }
-:root[data-ui="deck"] .dk-layer[data-depth="1"] { z-index: 3; margin-inline: 10px; }
-:root[data-ui="deck"] .dk-layer[data-depth="2"] { z-index: 2; margin-inline: 20px; opacity: .72; }
-:root[data-ui="deck"] .dk-layer[data-depth="3"] { z-index: 1; margin-inline: 30px; opacity: .42; }
+/* Depth darkens a strip's surface and thins its border; its words keep full colour (4.5:1 or better on every depth). */
+:root[data-ui="deck"] .dk-layer[data-depth="1"] { z-index: 3; margin-inline: 10px; --dk-sink: 0%; }
+:root[data-ui="deck"] .dk-layer[data-depth="2"] { z-index: 2; margin-inline: 20px; --dk-sink: 40%; }
+:root[data-ui="deck"] .dk-layer[data-depth="3"] { z-index: 1; margin-inline: 30px; --dk-sink: 70%; }
 :root[data-ui="deck"] .dk-layer[data-fade] { height: 0; margin-inline: 40px; opacity: 0; overflow: hidden; pointer-events: none; }
 :root[data-ui="deck"] .dk-layer > .dk-strip { height: 38px; }
 :root[data-ui="deck"] .dk-front { position: relative; z-index: 5; min-width: 0; }
@@ -29,7 +30,8 @@
 :root[data-ui="deck"] .dk-card { padding: 12px 14px 12px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 10px 28px -14px rgba(0, 0, 0, .7); }
 :root[data-ui="deck"] .dk-card[data-state="fail"] { border-color: color-mix(in srgb, var(--dk-red) 55%, transparent); background: color-mix(in srgb, var(--dk-red) 7%, var(--s1-solid)); }
 :root[data-ui="deck"] .dk-head { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; list-style: none; }
-:root[data-ui="deck"] summary.dk-head::-webkit-details-marker { display: none; }
+:root[data-ui="deck"] details.dk-strip > summary { list-style: none; }
+:root[data-ui="deck"] details.dk-strip > summary::-webkit-details-marker { display: none; }
 :root[data-ui="deck"] .dk-head h4 { margin: 0; flex: 1 1 auto; min-width: 0; font: 600 13.5px/1.3 var(--font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-ui="deck"] .dk-time { flex: none; margin-left: auto; font: 12.5px/1.3 var(--dk-mono); font-variant-numeric: tabular-nums; color: var(--ink2); }
 :root[data-ui="deck"] .dk-card[data-state="fail"] .dk-time, :root[data-ui="deck"] .dk-card[data-state="fail"] h4 { color: var(--dk-red); }
@@ -52,13 +54,18 @@
 :root[data-ui="deck"] .dk-card[data-state="fail"] .dk-log { color: var(--dk-red); display: block; }
 
 /* A finished item: the header alone, calm. */
-:root[data-ui="deck"] .dk-strip { padding: 0 12px; display: flex; flex-direction: column; justify-content: flex-start; background: color-mix(in srgb, var(--s1-solid) 94%, #fff); transition: transform 360ms var(--dk-spring), border-color 200ms; }
-:root[data-ui="deck"] .dk-strip > .dk-head { min-height: 26px; }
+:root[data-ui="deck"] .dk-strip { padding: 0 12px; display: flex; flex-direction: column; justify-content: flex-start; background: color-mix(in srgb, var(--ground) var(--dk-sink, 0%), color-mix(in srgb, var(--s1-solid) 94%, #fff)); border-color: color-mix(in srgb, var(--dk-edge) calc(100% - var(--dk-sink, 0%) * .6), transparent); transition: transform 360ms var(--dk-spring), border-color 200ms; }
+:root[data-ui="deck"] .dk-strip .dk-head { min-height: 26px; }
+:root[data-ui="deck"] .dk-note { margin: -2px 0 6px 24px; font-size: 12px; line-height: 1.4; color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-ui="deck"] .dk-strip[data-state="fail"] .dk-note { color: var(--dk-red); }
+:root[data-ui="deck"] .dk-meta { margin: 0; font-size: 12px; color: var(--ink2); }
+:root[data-ui="deck"] .dk-meta a { color: var(--primary-ink); text-underline-offset: 3px; }
+:root[data-ui="deck"] .dk-card[data-state="fail"] .dk-meta { color: var(--ink2); }
 :root[data-ui="deck"] .dk-strip .dk-head h4 { font-weight: 500; font-size: 13px; color: var(--ink2); }
-:root[data-ui="deck"] .dk-strip .dk-time { color: var(--ink3); font-size: 12px; }
+:root[data-ui="deck"] .dk-strip .dk-time { color: var(--ink2); font-size: 12px; }
 :root[data-ui="deck"] .dk-strip[data-state="fail"] { border-color: color-mix(in srgb, var(--dk-red) 45%, transparent); }
 :root[data-ui="deck"] .dk-strip[data-state="fail"] h4 { color: var(--dk-red); }
-:root[data-ui="deck"] details.dk-strip > summary { cursor: pointer; min-height: 32px; border-radius: 6px; }
+:root[data-ui="deck"] details.dk-strip > summary { cursor: pointer; min-height: 32px; border-radius: 6px; display: block; }
 :root[data-ui="deck"] details.dk-strip > summary:focus-visible { outline: 2px solid var(--focus, var(--primary)); outline-offset: 2px; }
 :root[data-ui="deck"] details.dk-strip:hover { border-color: var(--line3); }
 :root[data-ui="deck"] .dk-strip-body { padding: 4px 0 12px 24px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; animation: dk-open 340ms var(--dk-glide); }
@@ -85,13 +92,14 @@
 /* A card's Runs: finished runs are strips behind the running one; older runs fold away. */
 :root[data-ui="deck"] .card-runs .dk-runs { gap: 4px; }
 :root[data-ui="deck"] .card-runs .dk-runs > li { display: block; padding: 0; border: 0; background: none; }
-:root[data-ui="deck"] .card-runs .dk-runs > li[data-depth="2"] { margin-inline: 10px; opacity: .78; }
-:root[data-ui="deck"] .card-runs .dk-runs > li[data-depth="3"] { margin-inline: 20px; opacity: .55; }
-:root[data-ui="deck"] .card-runs .dk-runs > li[data-depth="1"] { margin-inline: 4px; }
+:root[data-ui="deck"] .card-runs .dk-runs > li[data-depth="2"] { margin-inline: 10px; --dk-sink: 35%; }
+:root[data-ui="deck"] .card-runs .dk-runs > li[data-depth="3"] { margin-inline: 20px; --dk-sink: 60%; }
+:root[data-ui="deck"] .card-runs .dk-runs > li[data-depth="1"] { margin-inline: 4px; --dk-sink: 0%; }
 :root[data-ui="deck"] .card-runs .dk-card .btn { align-self: flex-start; }
 :root[data-ui="deck"] .card-runs .dk-card :is(.run-line, .run-reason, .run-thread, .run-ended, .run-usage, .run-resolve p) { margin: 0; }
 :root[data-ui="deck"] .card-runs .dk-strip-body :is(.run-line, .run-reason, .run-thread, .run-ended, .run-usage, .run-log) { margin: 0; }
-:root[data-ui="deck"] .card-runs :is(.run-thread, .run-usage, .run-ended) { font-family: var(--dk-mono); font-size: 12px; }
+:root[data-ui="deck"] .card-runs :is(.run-usage, .run-ended) { font-family: var(--dk-mono); font-size: 12px; }
+:root[data-ui="deck"] .card-runs .run-thread-id { font: 12px/1.4 var(--dk-mono); color: var(--ink2); background: none; padding: 0; }
 :root[data-ui="deck"] .card-runs .dk-fold { margin-top: 2px; }
 :root[data-ui="deck"] .card-runs .dk-fold > summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; color: var(--ink3); font-size: 12.5px; }
 :root[data-ui="deck"] .card-runs .dk-fold > .run-list { margin-top: 4px; }
@@ -103,6 +111,8 @@
 :root[data-ui="deck"] .deck-card-state + .dk-progress { margin-bottom: 4px; }
 
 @media (max-width: 699px) {
+  /* The action bar sits under the scrolling drawer: leave its height below the last card so nothing ends up behind it. */
+  :root[data-ui="deck"] .deck-card-drawer .ctx-body { padding-bottom: 108px; }
   :root[data-ui="deck"] .pl-deck { padding: 4px 14px 12px; }
   :root[data-ui="deck"] .pl-all > summary { min-height: 44px; padding-inline: 14px; }
   :root[data-ui="deck"] .dk-layer[data-depth="1"] { margin-inline: 8px; }
@@ -113,7 +123,8 @@
   :root[data-ui="deck"] details.dk-strip > summary, :root[data-ui="deck"] .card-runs .dk-fold > summary { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  :root[data-ui="deck"] :is(.dk-layer, .dk-strip, .pl-all > summary::before) { transition: none; }
+  :root[data-ui="deck"] :is(.dk-layer, .dk-strip) { transition: none; }
+  :root[data-ui="deck"] .pl-all > summary::before { transition: none; }
   :root[data-ui="deck"] .dk-strip-body { animation: none; }
   :root[data-ui="deck"] .dk-mark[data-state="running"] circle:last-child { animation: none; }
 }
