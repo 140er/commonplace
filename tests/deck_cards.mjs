@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { cardHTML, stripHTML, stackHTML, summaryHTML, progressHTML, fieldHTML, startFields, duration, clock, VISIBLE_STRIPS } from '../commonplace/web/static/deck-cards.js';
-import { deckHTML, stepLog, prHTML } from '../commonplace/web/static/deck-pipeline.js';
+import { cardHTML, stripHTML, stackHTML, summaryHTML, progressHTML, fieldHTML, startFields, snapshotFronts, settleFronts, duration, clock, VISIBLE_STRIPS } from '../commonplace/web/static/deck-cards.js';
+import { deckHTML, stepLog, prHTML, pageHTML } from '../commonplace/web/static/deck-pipeline.js';
 import { cardRunsHTML, liveJobs, isWorking } from '../commonplace/web/static/cardruns.js';
 import { boardView } from '../commonplace/web/static/board.js';
 import { renderDetails } from '../commonplace/web/static/details.js';
@@ -60,9 +60,10 @@ test('a deployed pull request ends in a summary card with every step and the tot
   for (const step of row.steps) assert.ok(text(summary).includes(`${step.label} ${duration(step.duration)}`), step.label);
   assert.match(summary, /<h4>Deployed<\/h4>/);
   assert.match(summary, /Ready in 57m 14s/);
-  // The steps are the strips behind it, nearest three visible.
-  assert.equal([...html.matchAll(/class="dk-layer" data-depth="[123]"/g)].length, 3);
-  assert.equal([...html.matchAll(/data-fade="out"/g)].length, row.steps.length - 3);
+  // The summary stands alone: its steps are not repeated as strips behind it.
+  assert.doesNotMatch(html, /dk-layer|dk-strip/);
+  assert.match(html, /<ul class="dk-steps">/);
+  assert.doesNotMatch(css, /\.dk-steps li \{[^}]*(?<!-)border: 1px/);
 });
 
 test('a running pull request shows the active step as the large card, with a live clock and earlier steps behind', () => {
@@ -208,13 +209,14 @@ test('waiting runs keep Cancel and the owner\'s choice', () => {
 
 test('ages and durations are told apart: "ran 14m 00s" for a run, "21h ago" for a start', () => {
   const html = cardRunsHTML([job({ job: 'job_1', run: ended() }), job({ job: 'job_2', state: 'failed', outcome_code: 'busy', thread_id: null, updated_at: '2020-01-01T00:00:00Z' })], '', null, true);
-  assert.match(html, /<span class="dk-time">ran 14m 00s<\/span>/);
+  assert.match(html, /<span class="dk-time">[0-9a-z]+ ago · ran 14m 00s<\/span>/);
   assert.match(html, /<span class="dk-time">[0-9]+[dmyh] ago<\/span>/);
 });
 
 test('every pipeline strip carries its start and end clock, and a failed run says how many steps never ran', () => {
-  const row = pr(101), html = deckHTML(row);
+  const row = pr(102), html = deckHTML(row);
   assert.match(html, /<span class="dk-range">[0-9:]{8}–[0-9:]{8}<\/span><span class="dk-time">/);
+  assert.match(html, /<span class="dk-link"><a href="https:\/\/[^"]+"[^>]*>(Gate verdict|Check log|Pull request)<\/a><\/span>/);
   const failed = pr(102);
   failed.state = 'failed'; failed.current_step = 'check';
   Object.assign(failed.steps.find(step => step.step === 'check'), { state: 'fail', running: false, detail: 'Check failed' });
@@ -324,4 +326,48 @@ test('the sheet is linked in the page and the shared formatting lives in one pla
   assert.equal(duration(192), '3m 12s');
   assert.equal(clock('2026-11-15T10:30:00Z'), '11:30:00');
   assert.doesNotMatch(read('deck-pipeline.js'), /function duration|new Intl\.DateTimeFormat\('en-GB', \{ timeZone: ZONE, hour/);
+});
+
+test('a running step labels its counting time "so far" and the front card lists what is left', () => {
+  const html = deckHTML(pr(102));
+  assert.match(html, /<span class="dk-time"><span class="dk-so-far">so far <\/span><span data-dk-live="280">4m 40s<\/span><\/span>/);
+  assert.match(html, /<p class="dk-meta dk-next">Next: Merge into develop, Deploy: snapshot \+4<\/p>/);
+  assert.doesNotMatch(deckHTML(pr(101)), /dk-next|so far/);
+});
+
+test('with two pull requests running only the first moves: the other rests, its mark holds still', () => {
+  const a = pr(102), b = structuredClone(a); b.pr = 109;
+  const html = pageHTML({ prs: [a, b] });
+  const cards = html.split('<article class="dk-card"').slice(1).map(chunk => `${/^[^>]* data-rest/.test(chunk) ? 'rest' : 'moves'}:${chunk.match(/<div class="dk-field"[^>]*data-live="(true|false)"/)[1]}`);
+  assert.deepEqual(cards, ['moves:true', 'rest:false']);
+  assert.match(css, /\.dk-card\[data-rest\] \.dk-mark\[data-state="running"\] circle:last-child \{ animation: none; \}/);
+});
+
+test('the summary is a compact unoutlined list, two columns wide and one on a phone, with the total as its headline', () => {
+  assert.match(css, /\.dk-steps \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
+  assert.match(css, /@media \(max-width: 699px\) \{[^]*\.dk-steps \{ grid-template-columns: minmax\(0, 1fr\); \}/);
+  assert.match(css, /\.dk-summary \.dk-time \{[^}]*font-size: 15px/);
+  assert.match(read('deck-pipeline.css'), /\.pl-stats \{ display: grid; grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
+  assert.match(css, /\.dk-card\[data-state="queued"\]\[data-phase\] :is\(\.dk-mark, h4\) \{ color: var\(--dk-c\); \}/);
+});
+
+test('a finished step slides into the stack: its strip animates from the old front card, never under reduced motion', () => {
+  const animations = [];
+  const rect = (left, top, width, height) => ({ left, top, width, height });
+  const stack = (key, front, strip) => ({
+    dataset: { key },
+    querySelector: selector => selector === '.dk-front .dk-card[data-step]' || selector === '.dk-front .dk-card' ? front : selector.startsWith('.dk-layer[data-depth="1"]') ? strip : null,
+  });
+  const front = { dataset: { step: 'gate' }, getBoundingClientRect: () => rect(20, 300, 600, 130) };
+  const rootWith = (stacks, reduced) => ({ ownerDocument: { defaultView: { matchMedia: () => ({ matches: reduced }) } }, querySelectorAll: () => stacks });
+  const before = snapshotFronts(rootWith([stack('o/r#1', front, null)], false));
+  assert.deepEqual([...before.keys()], ['o/r#1']);
+  const strip = { getBoundingClientRect: () => rect(30, 270, 580, 38), animate: (frames, options) => animations.push({ frames, options }) };
+  const next = { dataset: { step: 'check' } };
+  assert.equal(settleFronts(rootWith([stack('o/r#1', next, strip)], false), before), 1);
+  assert.equal(animations[0].options.duration, 360);
+  assert.match(animations[0].frames[0].transform, /^translate\(-10px, 30px\) scale\(/);
+  assert.equal(animations[0].frames[1].transform, 'none');
+  assert.equal(settleFronts(rootWith([stack('o/r#1', next, strip)], true), before), 0, 'reduced motion skips it');
+  assert.equal(settleFronts(rootWith([stack('o/r#1', front, strip)], false), before), 0, 'the same step still in front does not move');
 });

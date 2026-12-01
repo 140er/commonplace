@@ -36,13 +36,14 @@ def mount(page, answer, route="#/pipeline"):
         <div id="phone-tabs"></div></main></div></div><script type="module">
         import { createDeck, applyDeck } from '/app/deck.js';
         applyDeck();
-        const answer = ANSWER;
+        window.answer = ANSWER;
         const api = async path => {
-          if (path.startsWith('/api/pipeline/prs')) return answer;
+          if (path.startsWith('/api/pipeline/prs')) return window.answer;
           return {};
         };
         const ui = createDeck({root:document.querySelector('#root'),api,
           context:() => ({me:{workspace:'demo',actor:'demo',can_admin:true,role:'owner'},boards:[],needs:{},go(){}}),title(){}});
+        window.ui = ui;
         await ui.show(ROUTE);
         await document.fonts.ready;
         window.ready = true;
@@ -283,7 +284,8 @@ def test_reduced_motion_draws_the_field_still(pw):
                 """() => [...document.querySelectorAll('.dk-mark[data-state="running"] circle:last-child')]
                   .map(el => getComputedStyle(el).animationName)"""
             )
-            assert names and set(names) == {expected}, (motion, names)
+            # Two pull requests run in the fixture: only the first moves, the second rests.
+            assert names and names[0] == expected and set(names[1:]) <= {"none"}, (motion, names)
             painted = page.evaluate(
                 """() => { const c = document.querySelector('.dk-field canvas'); if (!c || !c.width) return false;
                   const data = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
@@ -318,3 +320,43 @@ def test_stacked_strips_keep_their_words_readable_at_every_depth(pw):
                     assert row["opacity"] == 1, row
         finally:
             browser.close()
+
+
+def test_a_finished_step_slides_into_the_stack_unless_motion_is_reduced(pw):
+    for motion, expected in (("no-preference", True), ("reduce", False)):
+        browser, page = browser_page(pw, 1280, reduced_motion=motion)
+        try:
+            mount(page, FIXTURE)
+            slid = page.evaluate(
+                """async () => {
+                  const next = JSON.parse(JSON.stringify(window.answer));
+                  const row = next.prs.find(item => item.pr === 102), step = name => row.steps.find(item => item.step === name);
+                  Object.assign(step('check'), { state: 'pass', running: false, end: '2026-11-15T11:50:00.000Z' });
+                  Object.assign(step('merge'), { present: true, state: 'running', running: true, start: '2026-11-15T11:50:05.000Z', duration: 3 });
+                  row.current_step = 'merge';
+                  window.answer = next;
+                  await window.ui.show('#/pipeline');
+                  await new Promise(done => setTimeout(done, 50));
+                  const strip = document.querySelector('.pl-pr[data-pr="example/app#102"] .dk-layer[data-depth="1"] .dk-strip[data-step="check"]');
+                  return { front: document.querySelector('.pl-pr[data-pr="example/app#102"] .dk-front .dk-card').dataset.step,
+                    animations: strip ? strip.getAnimations().length : -1 };
+                }"""
+            )
+            assert slid["front"] == "merge", slid
+            assert (slid["animations"] > 0) == expected, (motion, slid)
+        finally:
+            browser.close()
+
+
+def test_the_pipeline_header_keeps_a_two_by_two_grid_on_the_phone(pw):
+    browser, page = browser_page(pw, 390, 844)
+    try:
+        mount(page, FIXTURE)
+        tops = page.evaluate(
+            "[...document.querySelectorAll('.pl-pr:first-of-type .pl-stat')].map(el => Math.round(el.getBoundingClientRect().top))"
+        )
+        assert len(tops) == 4 and tops[0] == tops[1] and tops[2] == tops[3] and tops[2] > tops[0], (
+            tops
+        )
+    finally:
+        browser.close()

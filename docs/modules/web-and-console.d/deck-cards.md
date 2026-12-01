@@ -12,7 +12,7 @@
 
 - **Tests:**
 
-  - `tests/deck_cards.mjs` (run by `tests/test_deck_cards.py`) covers the pieces, the deck of a deployed, running and failed pull request, the Runs list in both looks, the board and drawer state, the motion rules and the style sheet's scope; `tests/test_deck_pipeline_browser.py` checks the deck at desktop and phone size, the red failed card, the summary card, reduced motion and the contrast of every strip depth in a browser; `tests/test_deck_cards_browser.py` and `tests/test_deck_board_browser.py` read the canvases to check what is drawn (an empty field for a waiting run, a moving field only for a live one).
+  - `tests/deck_cards.mjs` (run by `tests/test_deck_cards.py`) covers the pieces, the deck of a deployed, running and failed pull request, the Runs list in both looks, the board and drawer state, the motion rules and the style sheet's scope; `tests/test_deck_pipeline_browser.py` checks the deck at desktop and phone size, the red failed card, the summary card, reduced motion and the contrast of every strip depth in a browser; `tests/test_web_bundle.py` pins the stylesheet count (now including `deck-cards.css`); `tests/test_deck_cards_browser.py` and `tests/test_deck_board_browser.py` read the canvases to check what is drawn (an empty field for a waiting run, a moving field only for a live one).
 
 - **How it fails:**
 

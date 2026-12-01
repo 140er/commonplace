@@ -156,7 +156,8 @@ export function runLedgerHTML(job, quiet = false) {
   const run = job?.run;
   if (!run || job.state !== "started") return "";
   const since = run.ended_at ? elapsed(run.ended_at) : "";
-  const ended = run.ended_at ? `<p class="run-ended">Ended <time datetime="${e(run.ended_at)}" title="${e(run.ended_at)}">${e(since === "now" ? "just now" : since === "—" ? run.ended_at : `${since} ago`)}</time></p>` : "";
+  // The Deck look says the age in the strip's header, so its "Ended ... ago" line is left out.
+  const ended = run.ended_at && !quiet ? `<p class="run-ended">Ended <time datetime="${e(run.ended_at)}" title="${e(run.ended_at)}">${e(since === "now" ? "just now" : since === "—" ? run.ended_at : `${since} ago`)}</time></p>` : "";
   const silent = quiet && !known(run.input_tokens) && !known(run.output_tokens) && !known(run.cost_micros);
   return `${ended}${silent ? "" : `<p class="run-usage">${e(tokenWords(run))} · ${e(costWords(run))}</p>`}${logHTML(run.log_ref)}`;
 }
@@ -225,7 +226,7 @@ function liveRunHTML(job) {
 
 // What a finished run says about itself: how long it ran ("ran 14m 00s"), or else how long ago it was ("21h ago"), once.
 const spanOf = (job) => seconds(job.run?.started_at, job.run?.ended_at);
-const headTime = (job) => (spanOf(job) == null ? ago(job.updated_at) : `ran ${duration(spanOf(job))}`);
+const headTime = (job) => (spanOf(job) == null ? ago(job.updated_at) : `${ago(job.run.ended_at) || ago(job.updated_at)} · ran ${duration(spanOf(job))}`);
 // The one-line reason of a run that did not go well, shown on its strip so it reads at a glance.
 const noteOf = (job) => unreported(job) ? "Started, and nothing more was reported" : outcomeWords(job.outcome_code) || (endOf(job) === "fail" ? "The run reported an error before it ended." : "");
 const finishedTitle = (job) => unreported(job) ? "No end reported" : titleOf(job);

@@ -40,7 +40,7 @@ export const markHTML = (state, cls = 'dk-mark') => `<svg class="${cls}" data-st
 // ── Pieces ──
 const phaseAttr = phase => phase ? ` data-phase="${e(phase)}"` : '';
 /** The time at the right of a header. A running item passes `live` (seconds so far) and the clock keeps counting. */
-const timeHTML = (text, live) => text || live != null ? `<span class="dk-time"${live != null ? ` data-dk-live="${Math.max(0, Math.floor(live))}"` : ''}>${e(text || '')}</span>` : '';
+const timeHTML = (text, live, label = '') => live != null ? `<span class="dk-time">${label ? `<span class="dk-so-far">${e(label)} </span>` : ''}<span data-dk-live="${Math.max(0, Math.floor(live))}">${e(text || '')}</span></span>` : text ? `<span class="dk-time">${e(text)}</span>` : '';
 /**
  * The progress field: a grid of dots in the phase colour. `live` fields move (a calm wave); the others are
  * drawn once. `progress` (0 to 1) fills the grid up to that point; without it a live field travels along.
@@ -51,16 +51,17 @@ const logHTML = (stamp, text) => text ? `<p class="dk-log">${stamp ? `<time>${e(
 /**
  * The large card of the active item. `meta` is one quiet line under the log (links, a wait), `body` is more markup;
  * both are already escaped.
- * `attrs` is extra attributes for the root.
+ * `attrs` is extra attributes for the root. A `rest` card does not move: its mark holds still and its field rests (the clock still counts).
+ * `liveLabel` names the counting time ("so far").
  */
-export function cardHTML({ state = 'running', phase = '', title, time = '', live = null, stamp = '', log = '', field = true, progress = null, meta = '', body = '', attrs = '', label = '' }) {
+export function cardHTML({ state = 'running', phase = '', title, time = '', live = null, liveLabel = '', rest = false, stamp = '', log = '', field = true, progress = null, meta = '', body = '', attrs = '', label = '' }) {
   const words = label || `${title}${time ? `, ${time}` : ''}`;
-  return `<article class="dk-card" data-state="${e(state)}"${phaseAttr(phase)}${attrs} aria-label="${e(words)}"><header class="dk-head">${markHTML(state)}<h4>${e(title)}</h4>${timeHTML(time, live)}</header>${field ? fieldHTML({ phase, state, progress }) : ''}${logHTML(stamp, log)}${meta ? `<p class="dk-meta">${meta}</p>` : ''}${body}</article>`;
+  return `<article class="dk-card" data-state="${e(state)}"${phaseAttr(phase)}${rest ? ' data-rest' : ''}${attrs} aria-label="${e(words)}"><header class="dk-head">${markHTML(state)}<h4>${e(title)}</h4>${timeHTML(time, live, liveLabel)}</header>${field ? fieldHTML({ phase, state, progress, live: rest ? false : state === 'running' }) : ''}${logHTML(stamp, log)}${meta ? `<p class="dk-meta">${meta}</p>` : ''}${body}</article>`;
 }
 /** The header strip of a finished item. With a `body` it opens to show it; without one it is plain. */
-export function stripHTML({ state = 'pass', phase = '', title, time = '', range = '', note = '', body = '', attrs = '' }) {
+export function stripHTML({ state = 'pass', phase = '', title, time = '', range = '', link = '', note = '', body = '', attrs = '' }) {
   // `range` is the muted start-end clock of the item (hidden on a phone, where the header has no room for it).
-  const head = `${markHTML(state)}<h4>${e(title)}</h4>${range ? `<span class="dk-range">${e(range)}</span>` : ''}${timeHTML(time)}`;
+  const head = `${markHTML(state)}<h4>${e(title)}</h4>${link ? `<span class="dk-link">${link}</span>` : ''}${range ? `<span class="dk-range">${e(range)}</span>` : ''}${timeHTML(time)}`;
   // A `note` is one truncated line under the header, so the reason shows without opening the strip.
   const line = note ? `<p class="dk-note">${e(note)}</p>` : '';
   return body ? `<details class="dk-strip" data-state="${e(state)}"${phaseAttr(phase)}${attrs}><summary><span class="dk-head">${head}</span>${line}</summary><div class="dk-strip-body">${body}</div></details>`
@@ -72,12 +73,12 @@ export const VISIBLE_STRIPS = 3;
  * The stack: finished items (oldest first) behind the active card or summary. The nearest three show,
  * each a little narrower and fainter than the one in front; older ones fade out (`data-fade`) and take no room.
  */
-export function stackHTML({ strips = [], front = '', label = '' }) {
+export function stackHTML({ strips = [], front = '', label = '', key = '' }) {
   const rows = strips.map((strip, index) => {
     const depth = strips.length - index;
     return `<div class="dk-layer" data-depth="${Math.min(depth, VISIBLE_STRIPS + 1)}"${depth > VISIBLE_STRIPS ? ' data-fade="out" aria-hidden="true"' : ''}>${strip}</div>`;
   }).join('');
-  return `<div class="dk-stack"${label ? ` role="group" aria-label="${e(label)}"` : ''}>${rows}<div class="dk-front">${front}</div></div>`;
+  return `<div class="dk-stack"${key ? ` data-key="${e(key)}"` : ''}${label ? ` role="group" aria-label="${e(label)}"` : ''}>${rows}<div class="dk-front">${front}</div></div>`;
 }
 /**
  * The summary card: every step with its duration, and the total. `steps` are `{ title, time, state, href }`;
@@ -94,7 +95,7 @@ export function summaryHTML({ state = 'pass', phase = 'green', title, total = ''
 export const progressHTML = ({ phase, label, state = 'running', progress = null, live = state === 'running' }) => `<div class="dk-progress"${phaseAttr(phase)} role="img" aria-label="${e(label)}">${fieldHTML({ phase, state, progress, live, slim: true })}</div>`;
 
 // ── Motion: the progress fields and the live durations ──
-const STEP = 7, SLIM_STEP = 4, STILL_EDGE = 0.35;
+const STEP = 7, SLIM_STEP = 4;
 // A small stable hash so the same dot always gets the same particle behaviour.
 const hash = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 function drawField(canvas, t, reduced) {
@@ -114,10 +115,11 @@ function drawField(canvas, t, reduced) {
   const state = field.dataset.state, live = field.dataset.live === 'true' && !reduced;
   const progress = field.dataset.progress === undefined ? null : Number(field.dataset.progress);
   // The edge of the filled part: the stated progress, a band that travels along, or the whole field for a finished item.
-  // A running field that is not live holds still at a fixed edge, so a column of them does not sweep in unison; a field that
-  // has not started (queued, pending, or a stated progress of 0) is empty.
-  const empty = state === 'queued' || state === 'pending' || progress === 0;
-  const edge = state === 'running' && progress === null ? (live ? ((t * 0.11) % 1.25) - 0.1 : STILL_EDGE) : progress ?? 1;
+  // Only a live field has a band that travels. A running field at rest, and one that has not started (queued, pending, or a
+  // stated progress of 0), is an even row of faint dots: no band, because no progress is known.
+  const resting = state === 'running' && progress === null && !live;
+  const empty = resting || state === 'queued' || state === 'pending' || progress === 0;
+  const edge = state === 'running' && progress === null ? ((t * 0.11) % 1.25) - 0.1 : progress ?? 1;
   context.fillStyle = colour;
   for (let c = 0; c < cols; c++) {
     const x = c / Math.max(1, cols - 1);
@@ -125,7 +127,7 @@ function drawField(canvas, t, reduced) {
       const seed = c * 53 + r * 17;
       const wave = live ? 0.5 + 0.5 * Math.sin(c * 0.32 - t * 2.1 + r * 0.55) : 0.55;
       let alpha = slim ? 0.18 : 0.1, radius = slim ? 1 : 0.8, lift = 0;
-      if (state === 'running' && progress === null) {
+      if (state === 'running' && progress === null && !resting) {
         const near = Math.exp(-(((x - edge) / 0.16) ** 2));
         alpha += near * (0.25 + 0.6 * wave); radius += near * 0.5; lift = live ? Math.sin(c * 0.3 - t * 2.1) * near * 1.4 : 0;
       } else if (!empty && x <= edge) {
@@ -177,4 +179,37 @@ export function startFields(root) {
     if (typeof win.ResizeObserver === 'function') { observer = new win.ResizeObserver(() => { if (!stopped) for (const canvas of fields) if (!moving.includes(canvas)) drawField(canvas, 0, reduced); }); for (const canvas of fields) observer.observe(canvas.parentElement); }
   }
   return stop;
+}
+
+// ── Motion: a finished step slides into the stack ──
+// A screen redraws its deck with new markup, so the card that just finished is gone and a strip stands where it ends up.
+// Before the redraw `snapshotFronts` notes where each keyed stack's front card is; after it `settleFronts` slides the
+// strip of the step that was in front from there into its place (a spring of 360 ms). Reduced motion skips it.
+export function snapshotFronts(root) {
+  const before = new Map();
+  if (typeof root?.querySelectorAll !== 'function') return before;
+  for (const stack of root.querySelectorAll('.dk-stack[data-key]')) {
+    const card = stack.querySelector('.dk-front .dk-card[data-step]'), rect = card?.getBoundingClientRect();
+    if (card && rect?.width) before.set(stack.dataset.key, { step: card.dataset.step, rect });
+  }
+  return before;
+}
+export function settleFronts(root, before) {
+  if (typeof root?.querySelectorAll !== 'function' || !before?.size) return 0;
+  const win = root.ownerDocument?.defaultView || globalThis;
+  if (win.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return 0;
+  let moved = 0;
+  for (const stack of root.querySelectorAll('.dk-stack[data-key]')) {
+    const was = before.get(stack.dataset.key);
+    const strip = was && stack.querySelector(`.dk-layer[data-depth="1"] .dk-strip[data-step="${was.step}"]`);
+    if (!strip || typeof strip.animate !== 'function' || stack.querySelector('.dk-front .dk-card')?.dataset.step === was.step) continue;
+    const now = strip.getBoundingClientRect();
+    if (!now.width) continue;
+    strip.animate([
+      { transform: `translate(${was.rect.left - now.left}px, ${was.rect.top - now.top}px) scale(${was.rect.width / now.width}, ${Math.min(2.4, was.rect.height / now.height)})`, transformOrigin: 'top left', opacity: 0.6 },
+      { transform: 'none', transformOrigin: 'top left', opacity: 1 },
+    ], { duration: 360, easing: 'cubic-bezier(.34, 1.4, .64, 1)' });
+    moved++;
+  }
+  return moved;
 }

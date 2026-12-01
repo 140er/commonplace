@@ -6,7 +6,7 @@
 // github.com/AdamJBurns/workflows (MIT); no code or markup is taken from it.
 import { escape as e } from './api.js';
 import { artHTML } from './deck-art.js';
-import { ZONE, clock, duration, markHTML, cardHTML, stripHTML, stackHTML, summaryHTML, startFields } from './deck-cards.js';
+import { ZONE, clock, duration, markHTML, cardHTML, stripHTML, stackHTML, summaryHTML, startFields, snapshotFronts, settleFronts } from './deck-cards.js';
 
 export const TITLE = 'Pipeline';
 export { ZONE, clock, duration };
@@ -89,7 +89,7 @@ function stepMeta(step, pr) {
 // The steps that happened, in flow order; a step that was skipped or never started is not a card.
 const happened = pr => pr.steps.filter(step => step.present && step.state !== 'skipped');
 const rangeOf = step => { const from = clock(step.start), to = clock(step.end); return from && to && from !== to ? `${from}–${to}` : from; };
-const stripOf = step => stripHTML({ state: stepState(step), phase: stepPhase(step), title: step.label, time: duration(step.duration), range: rangeOf(step), attrs: ` data-step="${e(step.step)}"` });
+const stripOf = step => stripHTML({ state: stepState(step), phase: stepPhase(step), title: step.label, time: duration(step.duration), range: rangeOf(step), link: linkHTML(step), attrs: ` data-step="${e(step.step)}"` });
 const summaryOf = (pr, steps) => {
   const lead = pr.lead || {};
   return summaryHTML({ title: PR_WORDS[pr.state] || 'Done', total: duration(lead.seconds), steps: steps.map(step => ({ title: step.label, time: duration(step.duration), state: stepState(step), href: /^https:\/\//i.test(step.ref || '') ? step.ref : '' })),
@@ -100,22 +100,30 @@ const summaryOf = (pr, steps) => {
  * it (the nearest three show, older ones fade), and for a deployed pull request a summary card in front instead. A failed
  * step turns its own card red and says why in the log line.
  */
-export function deckHTML(pr) {
+export function deckHTML(pr, { moving = true } = {}) {
   const steps = happened(pr);
   if (!steps.length) return '';
-  const label = `Steps of pull request ${pr.pr}`;
-  if (pr.state === 'done') return stackHTML({ strips: steps.map(stripOf), front: summaryOf(pr, steps), label });
+  const label = `Steps of pull request ${pr.pr}`, key = `${pr.repo}#${pr.pr}`;
+  // A deployed pull request is its summary card alone: the steps it lists are not repeated as strips behind it.
+  if (pr.state === 'done') return stackHTML({ strips: [], front: summaryOf(pr, steps), label, key });
   const active = steps.find(step => step.step === pr.current_step) || steps.findLast(step => step.state === 'fail') || steps.at(-1);
   const before = steps.slice(0, steps.indexOf(active));
   const state = stepState(active), running = state === 'running';
   // The field fills only for what is done: a running step travels, a queued or not yet started one stays empty.
   const progress = running ? null : state === 'pass' || state === 'fail' ? 1 : 0;
   const front = cardHTML({
-    state, phase: stepPhase(active), title: active.label, time: duration(active.duration), live: running ? active.duration ?? 0 : null,
+    state, phase: stepPhase(active), title: active.label, time: duration(active.duration), live: running ? active.duration ?? 0 : null, liveLabel: 'so far', rest: running && !moving,
     stamp: clock(active.end || active.start || active.queued_at || active.last_at), log: stepLog(active, pr),
-    progress, meta: stepMeta(active, pr), attrs: ` data-step="${e(active.step)}"`,
+    progress, meta: stepMeta(active, pr), body: nextHTML(active, pr), attrs: ` data-step="${e(active.step)}"`,
   });
-  return stackHTML({ strips: before.map(stripOf), front, label });
+  return stackHTML({ strips: before.map(stripOf), front, label, key });
+}
+// What is left, at a glance: the next two steps and how many more follow.
+function nextHTML(active, pr) {
+  if (pr.state !== 'running') return '';
+  const left = pr.steps.slice(pr.steps.indexOf(active) + 1).filter(step => !step.present || step.state === 'pending');
+  if (!left.length) return '';
+  return `<p class="dk-meta dk-next">Next: ${e(left.slice(0, 2).map(step => step.label).join(', '))}${left.length > 2 ? ` +${left.length - 2}` : ''}</p>`;
 }
 
 // ── One pull request ──
@@ -135,7 +143,7 @@ export function reviewChip(review) {
 }
 const reviewLink = review => Number.isInteger(review?.card) && review.card > 0 ? `<a href="#/card/${review.card}" data-pl-review-card>Review comments on card #${review.card}</a>` : '';
 
-export function prHTML(pr, { open = true, review = null, all = false } = {}) {
+export function prHTML(pr, { open = true, review = null, all = false, moving = true } = {}) {
   const lead = pr.lead || {}, slow = pr.slowest, wait = pr.longest_wait;
   const leadNote = lead.in_progress ? 'so far' : pr.state === 'failed' ? 'until it stopped' : lead.basis === 'first_event' ? 'from the first step' : '';
   const stats = [
@@ -146,7 +154,7 @@ export function prHTML(pr, { open = true, review = null, all = false } = {}) {
   ].join('');
   const flow = pr.steps.map((step, index) => `<li class="pl-cell" data-step="${e(step.step)}" data-state="${step.present ? step.state : 'pending'}"${pr.slowest?.step === step.step ? ' data-slowest="true"' : ''}>${blockHTML(step, pr)}${index < pr.steps.length - 1 ? connectorHTML(pr.steps[index + 1], pr) : ''}</li>`).join('');
   const url = `https://github.com/${pr.repo}/pull/${pr.pr}`;
-  return `<details class="pl-pr" data-pr="${e(pr.repo)}#${pr.pr}" data-state="${pr.state}"${open ? ' open' : ''}><summary><span class="pl-title"><b>#${pr.pr}</b> ${e(pr.title || 'Pull request')}</span><span class="pl-pill" data-state="${pr.state}">${PR_WORDS[pr.state] || ''}</span>${reviewChip(review)}<span class="pl-stats">${stats}</span></summary><p class="pl-meta"><a href="${e(url)}" target="_blank" rel="noopener noreferrer">Pull request #${pr.pr}</a><span>${e(pr.repo)}</span>${reviewChip(review) ? reviewLink(review) : ''}</p><div class="pl-deck" data-pl-deck>${deckHTML(pr)}</div><details class="pl-all"${all ? ' open' : ''}><summary>All steps and waits</summary><ol class="pl-flow" aria-label="Steps of pull request ${pr.pr}">${flow}</ol></details></details>`;
+  return `<details class="pl-pr" data-pr="${e(pr.repo)}#${pr.pr}" data-state="${pr.state}"${open ? ' open' : ''}><summary><span class="pl-title"><b>#${pr.pr}</b> ${e(pr.title || 'Pull request')}</span><span class="pl-pill" data-state="${pr.state}">${PR_WORDS[pr.state] || ''}</span>${reviewChip(review)}<span class="pl-stats">${stats}</span></summary><p class="pl-meta"><a href="${e(url)}" target="_blank" rel="noopener noreferrer">Pull request #${pr.pr}</a><span>${e(pr.repo)}</span>${reviewChip(review) ? reviewLink(review) : ''}</p><div class="pl-deck" data-pl-deck>${deckHTML(pr, { moving })}</div><details class="pl-all"${all ? ' open' : ''}><summary>All steps and waits</summary><ol class="pl-flow" aria-label="Steps of pull request ${pr.pr}">${flow}</ol></details></details>`;
 }
 
 // ── The page ──
@@ -159,7 +167,7 @@ export const pageHTML = ({ prs = null, demo = false, error = '', choices = new M
   if (error) body = `<p class="pl-error" role="alert">${e(error)} <button type="button" class="btn" data-pl="retry">Try again</button></p>`;
   else if (prs === null) body = `<p class="pl-loading" role="status">${artHTML('loading')}Loading…</p>`;
   else if (!prs.length) body = emptyHTML();
-  else body = prs.map((pr, index) => prHTML(pr, { open: choices.get(`${pr.repo}#${pr.pr}`) ?? index < 3, all: choices.get(`${pr.repo}#${pr.pr}:all`) ?? false, review: demo ? null : reviews.get(`${pr.repo}#${pr.pr}`) })).join('');
+  else body = prs.map((pr, index) => prHTML(pr, { moving: pr === prs.find(item => item.state === 'running'), open: choices.get(`${pr.repo}#${pr.pr}`) ?? index < 3, all: choices.get(`${pr.repo}#${pr.pr}:all`) ?? false, review: demo ? null : reviews.get(`${pr.repo}#${pr.pr}`) })).join('');
   return `${head}${banner}<div class="pl-list">${body}</div>`;
 };
 
@@ -186,11 +194,12 @@ export function mount(context) {
     if (stopped) return;
     const html = pageHTML({ prs, demo, error, choices, reviews });
     if (html === drawn) return;
-    const top = root.scrollTop;
+    const top = root.scrollTop, fronts = snapshotFronts(root);
     stopMotion();
     root.innerHTML = drawn = html;
     root.scrollTop = top;
     stopMotion = startFields(root);
+    settleFronts(root, fronts);
   };
   async function load() {
     const mine = ++epoch;
