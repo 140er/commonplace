@@ -60,12 +60,12 @@ export function cardHTML({ state = 'running', phase = '', title, time = '', live
   return `<article class="dk-card" data-state="${e(state)}"${phaseAttr(phase)}${rest ? ' data-rest' : ''}${attrs} aria-label="${e(words)}"><header class="dk-head">${markHTML(state)}<h4>${e(title)}</h4>${timeHTML(time, live, liveLabel)}</header>${field ? fieldHTML({ phase, state, progress, live: rest ? false : state === 'running' }) : ''}${logHTML(stamp, log)}${meta ? `<p class="dk-meta">${meta}</p>` : ''}${body}</article>`;
 }
 /** The header strip of a finished item. With a `body` it opens to show it; without one it is plain. */
-export function stripHTML({ state = 'pass', phase = '', title, time = '', range = '', link = '', detail = '', note = '', body = '', attrs = '' }) {
+export function stripHTML({ state = 'pass', phase = '', title, time = '', wait = '', range = '', link = '', detail = '', note = '', body = '', open = false, attrs = '' }) {
   // `range` is the muted start-end clock of the item (hidden on a phone, where the header has no room for it).
-  const head = `${markHTML(state)}<h4>${e(title)}</h4>${link ? `<span class="dk-link">${link}</span>` : ''}${detail ? `<span class="dk-detail">${e(detail)}</span>` : ''}${range ? `<span class="dk-range">${e(range)}</span>` : ''}${timeHTML(time)}`;
+  const head = `${markHTML(state)}<h4>${e(title)}</h4>${link ? `<span class="dk-link">${link}</span>` : ''}${detail ? `<span class="dk-detail">${e(detail)}</span>` : ''}${wait ? `<span class="dk-wait">${e(wait)}</span>` : ''}${range ? `<span class="dk-range">${e(range)}</span>` : ''}${timeHTML(time)}`;
   // A `note` is one truncated line under the header, so the reason shows without opening the strip.
   const line = note ? `<p class="dk-note">${e(note)}</p>` : '';
-  return body ? `<details class="dk-strip" data-state="${e(state)}"${phaseAttr(phase)}${attrs}><summary><span class="dk-head">${head}</span>${line}</summary><div class="dk-strip-body">${body}</div></details>`
+  return body ? `<details class="dk-strip" data-state="${e(state)}"${phaseAttr(phase)}${open ? ' open' : ''}${attrs}><summary><span class="dk-head">${head}</span>${line}</summary><div class="dk-strip-body">${body}</div></details>`
     : `<div class="dk-strip" data-state="${e(state)}"${phaseAttr(phase)}${attrs}><div class="dk-head">${head}</div>${line}</div>`;
 }
 /** How many finished items show behind the active card. Older ones fade out. */
@@ -88,7 +88,7 @@ export function stackHTML({ strips = [], front = '', label = '', key = '' }) {
 export function summaryHTML({ state = 'pass', phase = 'green', title, total = '', steps = [], stamp = '', log = '', attrs = '' }) {
   const chip = step => {
     const name = /^https:\/\//i.test(step.href || '') ? `<a href="${e(step.href)}" target="_blank" rel="noopener noreferrer">${e(step.title)}</a>` : `<span>${e(step.title)}</span>`;
-    return `<li data-state="${e(step.state || 'pass')}">${name}${step.time ? ` <b>${e(step.time)}</b>` : ''}</li>`;
+    return `<li data-state="${e(step.state || 'pass')}"><span>${name}${step.note ? ` <small>${e(step.note)}</small>` : ''}</span>${step.time ? ` <b>${e(step.time)}</b>` : ''}</li>`;
   };
   return `<article class="dk-card dk-summary" data-state="${e(state)}"${phaseAttr(phase)}${attrs} aria-label="${e(`${title}${total ? `, ${total}` : ''}`)}"><header class="dk-head">${markHTML(state)}<h4>${e(title)}</h4>${timeHTML(total)}</header>${steps.length ? `<ul class="dk-steps">${steps.map(chip).join('')}</ul>` : ''}${logHTML(stamp, log)}</article>`;
 }
@@ -121,13 +121,20 @@ function drawField(canvas, t, reduced) {
   const resting = state === 'running' && progress === null && !live;
   const empty = resting || state === 'queued' || state === 'pending' || state === 'unclear' || progress === 0;
   const edge = state === 'running' && progress === null ? ((t * 0.11) % 1.25) - 0.1 : progress ?? 1;
+  // A slim strip at rest or not started is a 1px neutral track, not a row of dots that reads as a divider or as progress.
+  if (slim && empty) {
+    context.globalAlpha = 0.2; context.fillStyle = '#fff';
+    context.fillRect(0, Math.floor(height / 2), width, 1);
+    context.globalAlpha = 1;
+    return true;
+  }
   context.fillStyle = colour;
   for (let c = 0; c < cols; c++) {
     const x = c / Math.max(1, cols - 1);
     for (let r = 0; r < rows; r++) {
       const seed = c * 53 + r * 17;
       const wave = live ? 0.5 + 0.5 * Math.sin(c * 0.32 - t * 2.1 + r * 0.55) : 0.55;
-      let alpha = slim ? 0.18 : 0.1, radius = slim ? 1 : 0.8, lift = 0;
+      let alpha = slim ? 0.18 : 0.22, radius = slim ? 1 : 0.8, lift = 0;
       if (state === 'running' && progress === null && !resting) {
         const near = Math.exp(-(((x - edge) / 0.16) ** 2));
         alpha += near * (0.25 + 0.6 * wave); radius += near * 0.5; lift = live ? Math.sin(c * 0.3 - t * 2.1) * near * 1.4 : 0;

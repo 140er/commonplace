@@ -81,9 +81,9 @@ def mount(page, motion):
 DRAWN = """() => [...document.querySelectorAll('[data-job]')].map(section => {
   const canvas = section.querySelector('.dk-field canvas');
   const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
-  let lit = 0; for (let i = 3; i < data.length; i += 4) if (data[i] > 60) lit++;
+  let lit = 0, dim = 0; for (let i = 3; i < data.length; i += 4) { if (data[i] > 80) lit++; else if (data[i] > 30) dim++; }
   const mark = section.querySelector('.dk-card .dk-mark');
-  return { job: section.dataset.job, lit, size: canvas.width * canvas.height, markState: mark.dataset.state,
+  return { job: section.dataset.job, lit, dim, size: canvas.width * canvas.height, markState: mark.dataset.state,
     pulse: [...mark.querySelectorAll('*')].map(el => getComputedStyle(el).animationName).find(name => name !== 'none') || 'none', live: section.querySelector('.dk-field').dataset.live };
 })"""
 
@@ -108,6 +108,7 @@ def test_only_a_started_run_lights_its_field_and_pulses_its_mark(pw, motion):
             row = rows[waiting]
             assert row["size"] > 0
             assert row["lit"] == 0, row  # an empty field: nothing is lit, so it cannot read as done
+            assert row["dim"] > 0, row  # but its grid of dots is visible, not an empty well
             assert (
                 row["markState"] == ("unclear" if waiting == "job_u" else "queued")
                 and row["pulse"] == "none"
@@ -116,6 +117,7 @@ def test_only_a_started_run_lights_its_field_and_pulses_its_mark(pw, motion):
         running = rows["job_r"]
         # Moving, the band lights dots; under reduced motion the field rests as an even row of faint dots, with no band.
         assert (running["lit"] == 0) == (motion == "reduce"), running
+        assert running["dim"] > 0, running  # at rest the dots show under reduced motion too
         assert running["markState"] == "running", running
         assert running["pulse"] == ("none" if motion == "reduce" else "dk-pulse"), running
         assert running["live"] == "true"

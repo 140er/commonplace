@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { cardHTML, stripHTML, stackHTML, summaryHTML, progressHTML, fieldHTML, startFields, snapshotFronts, settleFronts, duration, clock, VISIBLE_STRIPS } from '../commonplace/web/static/deck-cards.js';
-import { deckHTML, stepLog, prHTML, pageHTML } from '../commonplace/web/static/deck-pipeline.js';
-import { cardRunsHTML, liveJobs, isWorking } from '../commonplace/web/static/cardruns.js';
+import { deckHTML, frontOf, runsNow, stepLog, prHTML, pageHTML } from '../commonplace/web/static/deck-pipeline.js';
+import { cardRunsHTML, cardRunsSlot, attachCardRuns, liveJobs, isWorking } from '../commonplace/web/static/cardruns.js';
 import { boardView } from '../commonplace/web/static/board.js';
 import { renderDetails } from '../commonplace/web/static/details.js';
 
@@ -48,7 +48,7 @@ test('a strip with a body opens; one without is plain', () => {
 
 test('the summary lists every step with its duration, the total, and links only https', () => {
   const html = summaryHTML({ title: 'Deployed', total: '15s', steps: [{ title: 'Gate', time: '3s', href: 'https://example.test/g' }, { title: 'Check', time: '4s', href: 'javascript:alert(1)' }], log: 'Ready in 15s', stamp: '11:34:27' });
-  assert.match(html, /<a href="https:\/\/example.test\/g"[^>]*>Gate<\/a> <b>3s<\/b>/);
+  assert.match(html, /<span><a href="https:\/\/example.test\/g"[^>]*>Gate<\/a><\/span> <b>3s<\/b>/);
   assert.doesNotMatch(html, /javascript:/);
   assert.match(text(html), /Deployed 15s .*Gate 3s .*Check 4s .*11:34:27 Ready in 15s/);
 });
@@ -57,7 +57,7 @@ test('a deployed pull request ends in a summary card with every step and the tot
   const row = pr(101), html = deckHTML(row);
   assert.match(html, /class="dk-card dk-summary" data-state="pass" data-phase="green"/);
   const summary = html.slice(html.indexOf('dk-summary'));
-  for (const step of row.steps) assert.ok(text(summary).includes(`${step.label} ${duration(step.duration)}`), step.label);
+  for (const step of row.steps) assert.ok(text(summary).includes(`${step.label}${step.step === 'backup_proof' ? ' after ready' : ''} ${duration(step.duration)}`), step.label);
   assert.match(summary, /<h4>Deployed<\/h4>/);
   assert.match(summary, /Ready in 57m 14s/);
   // The summary stands alone: its steps are not repeated as strips behind it.
@@ -83,7 +83,8 @@ test('a failed step turns its own card red with the reason in the log line and o
   const html = deckHTML(row);
   assert.match(html, /<article class="dk-card" data-state="fail" data-phase="pink" data-step="check"/);
   assert.match(html, /<p class="dk-log"><time>[0-9:]+<\/time> <span>Smoke test failed: \/healthz answered 503<\/span><\/p>/);
-  assert.doesNotMatch(html, /dialog|modal|<button/);
+  assert.doesNotMatch(html, /dialog|modal/);
+  assert.deepEqual([...html.matchAll(/<button[^>]*>/g)].map(m => m[0]), ['<button type="button" class="dk-earlier" data-pl="all">'], 'only the earlier-steps cue is a control');
   assert.match(css, /\.dk-card\[data-state="fail"\] \{[^}]*border-color: color-mix\(in srgb, var\(--dk-red\)/);
   // With no recorded reason the line still says which step failed and after how long.
   const step = row.steps.find(item => item.step === 'check'); step.detail = null;
@@ -200,7 +201,9 @@ test('a start that waits is an empty still field with its own mark; only a start
   assert.match(started, /<svg class="dk-mark" data-state="running"/);
   assert.match(started, /data-live="true"/);
   assert.match(text(started), /Running/);
-  assert.doesNotMatch(text(started), /Running on Studio/, 'the machine is on the meta line once');
+  assert.doesNotMatch(text(started), /Running on Studio/);
+  assert.match(text(started), /Started on Studio/);
+  assert.doesNotMatch(started.slice(started.indexOf('dk-log')), /run-line">Studio/, 'the machine is named once');
 });
 
 test('waiting runs keep Cancel and the owner\'s choice', () => {
@@ -264,6 +267,7 @@ test('the card drawer state line carries the phase colour and the progress strip
   const html = renderDetails(card, { deck: true, me: 'user:owner', board: { slug: 'product' }, bots: [], people: {} }, { tab: 'details' });
   assert.match(html, /<i class="deck-board-dot idle" data-phase="blue" aria-hidden="true"><\/i>Building/);
   assert.match(html, /class="dk-progress" data-phase="blue"/);
+  assert.ok(html.indexOf('data-details-title') < html.indexOf('class="dk-progress"'), 'the strip sits under the title, so the title does not move');
   assert.match(html, /Move to…/);
 });
 
@@ -411,7 +415,7 @@ test('the step a pull request is waiting on is the front card, "Not started", wi
 
 test('a strip keeps the wait before its step and the step detail on its header line; a failed card names its state', () => {
   const html = deckHTML(pr(102));
-  assert.match(html, /<span class="dk-detail">Verdict: PASS<\/span><span class="dk-range">waited [0-9ms ]+ · [0-9:]{8}–[0-9:]{8}<\/span>/);
+  assert.match(html, /<span class="dk-detail">Verdict: PASS<\/span><span class="dk-wait">waited [0-9ms ]+<\/span><span class="dk-range">[0-9:]{8}–[0-9:]{8}<\/span>/);
   const failed = pr(102);
   failed.state = 'failed'; failed.current_step = 'check';
   Object.assign(failed.steps.find(step => step.step === 'check'), { state: 'fail', running: false, duration: 24, detail: 'Check failed' });
@@ -424,4 +428,69 @@ test('a finished run strip shows its thread on the collapsed line, and tokens st
   assert.match(html, /<p class="dk-note">Thread thread-1<\/p>/);
   assert.doesNotMatch(html.split('<div class="dk-strip-body">')[1].split('</div>')[0], /run-thread-id/, 'not repeated in the body');
   assert.match(html, /Tokens: 10 in · 2 out/);
+});
+
+test('an open strip and the fold stay open when the list is drawn again', async () => {
+  globalThis.document = { documentElement: { dataset: { ui: 'deck' } } };
+  try {
+    const jobs = [1, 2, 3, 4, 5].map(n => job({ job: `job_${n}`, thread_id: `thread-${n}`, run: ended() }));
+    const opened = new Set(['job_5', 'fold']);
+    const html = cardRunsHTML(jobs, '', null, true, false, opened);
+    assert.match(html, /<details class="dk-fold" open>/);
+    assert.match(html, /<li data-run="job_5"[^>]*><details class="dk-strip" data-state="pass" open>/);
+    assert.equal([...html.matchAll(/<details class="dk-strip"[^>]* open>/g)].length, 1, 'only the opened strip');
+    // The slot remembers what the person opens, and the next draw (the panel rebuilt from the cache) keeps it.
+    const card = { board: 'qa', number: 41, status: 'todo', need: 'idle' };
+    const handlers = {}, slot = { hidden: true, innerHTML: '', isConnected: true, addEventListener: (type, fn) => { handlers[type] = fn; }, querySelector: () => null };
+    await attachCardRuns({ querySelector: () => slot }, card, { api: async path => path.includes('/options') ? null : jobs });
+    assert.doesNotMatch(slot.innerHTML, / open>/);
+    const toggled = (id, isOpen) => handlers.toggle({ target: { open: isOpen, classList: { contains: name => name === 'dk-strip' }, closest: () => ({ dataset: { run: id } }) } });
+    toggled('job_4', true);
+    assert.match(cardRunsSlot(card), /<li data-run="job_4"[^>]*><details class="dk-strip" data-state="pass" open>/);
+    handlers.toggle({ target: { open: true, classList: { contains: name => name === 'dk-fold' } } });
+    assert.match(cardRunsSlot(card), /<details class="dk-fold" open>/);
+    toggled('job_4', false);
+    assert.doesNotMatch(cardRunsSlot(card), /<details class="dk-strip"[^>]* open>/);
+  } finally { delete globalThis.document; }
+});
+
+test('older steps leave a cue: "N earlier steps" opens the blocks that hold them', () => {
+  const html = deckHTML(pr(102));
+  assert.match(html, /^<button type="button" class="dk-earlier" data-pl="all">1 earlier step<\/button>/);
+  assert.doesNotMatch(deckHTML(pr(103)), /dk-earlier/);
+  assert.doesNotMatch(deckHTML(pr(101)), /dk-earlier/);
+});
+
+test('the pull request that moves is the one whose front step really runs', () => {
+  const waiting = pr(102);
+  waiting.current_step = 'merge';
+  Object.assign(waiting.steps.find(step => step.step === 'check'), { state: 'pass', running: false });
+  Object.assign(waiting.steps.find(step => step.step === 'merge'), { present: false, state: 'pending' });
+  const running = structuredClone(pr(102)); running.pr = 120;
+  assert.equal(frontOf(waiting).step, 'merge');
+  assert.equal(runsNow(waiting), false);
+  assert.equal(runsNow(running), true);
+  const fields = pageHTML({ prs: [waiting, running] }).match(/<div class="dk-field"[^>]*data-live="(true|false)"/g).map(field => field.includes('data-live="true"'));
+  assert.deepEqual(fields, [false, true], 'the waiting card rests; the running one sweeps');
+});
+
+test('strips carry their phase colour on the mark, runs stack by overlapping, and the still strip is a track', () => {
+  assert.match(css, /\.dk-strip\[data-phase\] \.dk-mark \{ color: var\(--dk-c\); \}/);
+  assert.match(css, /\.dk-runs > li\[data-depth\] \{ margin-top: -6px; \}/);
+  assert.match(css, /\.dk-runs > li\[data-depth="1"\] \{ z-index: 4;/);
+  assert.match(css, /\.dk-runs > li:has\(> details\[open\]\) \{ z-index: 6; \}/);
+  assert.doesNotMatch(css, /\.dk-runs > li\[data-depth="[123]"\] \{[^}]*margin-inline/);
+  assert.match(css, /\.dk-wait \+ \.dk-range/);
+  assert.match(css, /@media \(max-width: 699px\) \{[^]*:is\(\.dk-range, \.dk-detail\) \{ display: none; \}/);
+  assert.doesNotMatch(css.match(/@media \(max-width: 699px\) \{[^]*?\n\}/)[0], /dk-wait[^;]*display: none/, 'the wait stays on a phone');
+});
+
+test('a strip keeps the wait as its own span, apart from the clock range', () => {
+  assert.match(stripHTML({ title: 'Gate', wait: 'waited 10s', range: '10:00:00–10:00:05', time: '5s' }), /<span class="dk-wait">waited 10s<\/span><span class="dk-range">10:00:00–10:00:05<\/span>/);
+});
+
+test('the summary names a step that began after ready, so the headline reconciles', () => {
+  const html = deckHTML(pr(101));
+  assert.match(html, /<span><span>Backup proof<\/span> <small>after ready<\/small><\/span> <b>55s<\/b>/);
+  assert.equal([...html.matchAll(/after ready/g)].length, 1);
 });

@@ -333,7 +333,7 @@ FRAMES = """async frames => {
   const read = () => [...document.querySelectorAll('.deck-board .card .dk-field canvas')].map(c => c.getContext('2d').getImageData(0, 0, c.width, c.height).data.join(','));
   const first = read();
   for (let i = 0; i < frames; i++) await new Promise(done => requestAnimationFrame(done));
-  return [first, read(), [...document.querySelectorAll('.deck-board .card .dk-field')].map(f => f.dataset.live)];
+  return [first, read(), [...document.querySelectorAll('.deck-board .card .dk-field')].map(f => f.dataset.live), [...document.querySelectorAll('.deck-board .card .dk-field canvas')].map(c => c.width)];
 }"""
 
 
@@ -360,12 +360,18 @@ def test_only_the_first_building_strip_moves_and_the_others_hold_still(browser):
     page = browser.new_page(viewport={"width": 1440, "height": 900})
     try:
         open_board(page, cards=cards)
-        before, after, live = page.evaluate(FRAMES, 30)
+        before, after, live, widths = page.evaluate(FRAMES, 30)
         assert live == ["true", "false", "false"], live
         assert before[0] != after[0], "the live strip changes between frames"
         assert before[1] == after[1] and before[2] == after[2], "the others do not move"
-        assert any(int(v) > 0 for v in after[1].split(",")[3::4]), (
-            "a still strip is drawn, not blank"
-        )
+        for resting, width in zip(after[1:], widths[1:]):
+            alphas = [int(v) for v in resting.split(",")[3::4]]
+            assert any(alphas), "a resting strip is drawn, not blank"
+            assert max(alphas) < 60, (
+                "a resting strip is faint: no bright band that reads as progress"
+            )
+            # It is a 1px neutral track (a single row of pixels), not a row of dots that reads as a divider.
+            rows = {index // width for index, alpha in enumerate(alphas) if alpha}
+            assert len(rows) == 1, rows
     finally:
         page.close()

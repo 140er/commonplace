@@ -390,3 +390,54 @@ def test_a_pull_request_waiting_on_its_next_step_shows_that_step_as_the_front_ca
         shot(page, "deck-waiting-390")
     finally:
         browser.close()
+
+
+def test_the_earlier_steps_cue_opens_the_blocks_that_hold_them(pw):
+    browser, page = browser_page(pw, 1280)
+    try:
+        mount(page, FIXTURE)
+        cue = page.locator(".pl-pr:first-of-type .dk-earlier")
+        assert cue.inner_text() == "1 earlier step"
+        assert page.locator(".pl-pr:first-of-type .pl-all").get_attribute("open") is None
+        cue.click()
+        assert page.locator(".pl-pr:first-of-type .pl-all").get_attribute("open") is not None
+    finally:
+        browser.close()
+
+
+def test_a_phone_keeps_the_wait_on_a_strip_and_hides_only_the_clock_range(pw):
+    browser, page = browser_page(pw, 390, 844)
+    try:
+        mount(page, FIXTURE)
+        shown = page.evaluate(
+            """() => ({
+              wait: [...document.querySelectorAll('.pl-pr:first-of-type .dk-strip .dk-wait')].map(el => getComputedStyle(el).display),
+              range: [...document.querySelectorAll('.pl-pr:first-of-type .dk-strip .dk-range')].map(el => getComputedStyle(el).display),
+            })"""
+        )
+        assert shown["wait"] and "none" not in shown["wait"], shown
+        assert shown["range"] and set(shown["range"]) == {"none"}, shown
+        assert page.evaluate("document.documentElement.scrollWidth") == 390
+    finally:
+        browser.close()
+
+
+def test_a_deployed_summary_names_the_step_after_ready(pw):
+    browser, page = browser_page(pw, 390, 844)
+    try:
+        mount(page, FIXTURE)
+        assert "after ready" in page.locator(".dk-summary").first.inner_text()
+    finally:
+        browser.close()
+
+
+def test_strip_marks_wear_their_phase_colour(pw):
+    browser, page = browser_page(pw, 1280)
+    try:
+        mount(page, FIXTURE)
+        marks = page.evaluate(
+            "[...document.querySelectorAll('.pl-pr:first-of-type .dk-strip[data-phase] .dk-mark')].map(el => getComputedStyle(el).color)"
+        )
+        assert len(marks) >= 3 and "rgb(134, 149, 166)" not in marks, marks  # not the neutral grey
+    finally:
+        browser.close()

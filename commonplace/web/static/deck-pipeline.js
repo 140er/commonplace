@@ -6,7 +6,7 @@
 // github.com/AdamJBurns/workflows (MIT); no code or markup is taken from it.
 import { escape as e } from './api.js';
 import { artHTML } from './deck-art.js';
-import { ZONE, clock, duration, markHTML, cardHTML, stripHTML, stackHTML, summaryHTML, startFields, snapshotFronts, settleFronts } from './deck-cards.js';
+import { ZONE, clock, duration, markHTML, cardHTML, stripHTML, stackHTML, summaryHTML, startFields, snapshotFronts, settleFronts, VISIBLE_STRIPS } from './deck-cards.js';
 
 export const TITLE = 'Pipeline';
 export { ZONE, clock, duration };
@@ -92,10 +92,12 @@ const rangeOf = step => { const from = clock(step.start), to = clock(step.end); 
 // A strip carries what the old block showed: how long the step waited before it, when it ran, the link and its one-line detail.
 // (The strips overlap, so a second line would be hidden: everything sits on the header line, and a phone leaves it for the blocks.)
 const waitOf = step => step.wait && !step.wait.overlap && step.wait.seconds >= 5 ? `waited ${duration(step.wait.seconds)}` : '';
-const stripOf = step => stripHTML({ state: stepState(step), phase: stepPhase(step), title: step.label, time: duration(step.duration), range: [waitOf(step), rangeOf(step)].filter(Boolean).join(' · '), detail: step.detail || '', link: linkHTML(step), attrs: ` data-step="${e(step.step)}"` });
+const stripOf = step => stripHTML({ state: stepState(step), phase: stepPhase(step), title: step.label, time: duration(step.duration), wait: waitOf(step), range: rangeOf(step), detail: step.detail || '', link: linkHTML(step), attrs: ` data-step="${e(step.step)}"` });
+// The headline is the lead time up to a healthy deploy; a step that began after that (the backup proof) is named so the numbers reconcile.
+const afterReady = (step, lead) => lead?.to && step.start && Date.parse(step.start) >= Date.parse(lead.to) ? 'after ready' : '';
 const summaryOf = (pr, steps) => {
   const lead = pr.lead || {};
-  return summaryHTML({ title: PR_WORDS[pr.state] || 'Done', total: duration(lead.seconds), steps: steps.map(step => ({ title: step.label, time: duration(step.duration), state: stepState(step), href: /^https:\/\//i.test(step.ref || '') ? step.ref : '' })),
+  return summaryHTML({ title: PR_WORDS[pr.state] || 'Done', total: duration(lead.seconds), steps: steps.map(step => ({ title: step.label, time: duration(step.duration), note: afterReady(step, lead), state: stepState(step), href: /^https:\/\//i.test(step.ref || '') ? step.ref : '' })),
     stamp: clock(pr.updated_at), log: lead.seconds == null ? '' : `Ready in ${duration(lead.seconds)}`, attrs: ' data-pl-summary' });
 };
 /**
@@ -103,16 +105,21 @@ const summaryOf = (pr, steps) => {
  * it (the nearest three show, older ones fade), and for a deployed pull request a summary card in front instead. A failed
  * step turns its own card red and says why in the log line.
  */
+// The step a pull request is on is the front card even when it has no event yet (waiting on the merge or the deploy go):
+// it shows as "Not started" in front, with the finished steps behind it.
+export function frontOf(pr) {
+  const steps = happened(pr), current = pr.steps.find(step => step.step === pr.current_step);
+  return current && current.state !== 'skipped' ? current : steps.findLast(step => step.state === 'fail') || steps.at(-1) || null;
+}
+/** True while the front step really runs: only such a pull request is the one that moves. */
+export const runsNow = pr => pr.state === 'running' && !!frontOf(pr) && stepState(frontOf(pr)) === 'running';
 export function deckHTML(pr, { moving = true } = {}) {
   const steps = happened(pr);
   if (!steps.length) return '';
   const label = `Steps of pull request ${pr.pr}`, key = `${pr.repo}#${pr.pr}`;
   // A deployed pull request is its summary card alone: the steps it lists are not repeated as strips behind it.
   if (pr.state === 'done') return stackHTML({ strips: [], front: summaryOf(pr, steps), label, key });
-  // The step the pull request is on is the front card even when it has no event yet (waiting on the merge or the deploy go):
-  // it shows as "Not started" in front, with the finished steps behind it.
-  const current = pr.steps.find(step => step.step === pr.current_step);
-  const active = current && current.state !== 'skipped' ? current : steps.findLast(step => step.state === 'fail') || steps.at(-1);
+  const active = frontOf(pr);
   const before = steps.filter(step => pr.steps.indexOf(step) < pr.steps.indexOf(active));
   const state = stepState(active), running = state === 'running';
   // The field fills only for what is done: a running step travels, a queued or not yet started one stays empty.
@@ -122,7 +129,10 @@ export function deckHTML(pr, { moving = true } = {}) {
     stamp: clock(active.end || active.start || active.queued_at || active.last_at), log: stepLog(active, pr),
     progress, meta: stepMeta(active, pr), body: nextHTML(active, pr), attrs: ` data-step="${e(active.step)}"`,
   });
-  return stackHTML({ strips: before.map(stripOf), front, label, key });
+  // Older steps fade out of the stack: say so, and let the line open the blocks that hold them.
+  const older = before.length - VISIBLE_STRIPS;
+  const cue = older > 0 ? `<button type="button" class="dk-earlier" data-pl="all">${older} earlier ${older === 1 ? 'step' : 'steps'}</button>` : '';
+  return cue + stackHTML({ strips: before.map(stripOf), front, label, key });
 }
 // What is left, at a glance: the next two steps and how many more follow.
 function nextHTML(active, pr) {
@@ -173,7 +183,7 @@ export const pageHTML = ({ prs = null, demo = false, error = '', choices = new M
   if (error) body = `<p class="pl-error" role="alert">${e(error)} <button type="button" class="btn" data-pl="retry">Try again</button></p>`;
   else if (prs === null) body = `<p class="pl-loading" role="status">${artHTML('loading')}Loading…</p>`;
   else if (!prs.length) body = emptyHTML();
-  else body = prs.map((pr, index) => prHTML(pr, { moving: pr === prs.find(item => item.state === 'running'), open: choices.get(`${pr.repo}#${pr.pr}`) ?? index < 3, all: choices.get(`${pr.repo}#${pr.pr}:all`) ?? false, review: demo ? null : reviews.get(`${pr.repo}#${pr.pr}`) })).join('');
+  else body = prs.map((pr, index) => prHTML(pr, { moving: pr === prs.find(runsNow), open: choices.get(`${pr.repo}#${pr.pr}`) ?? index < 3, all: choices.get(`${pr.repo}#${pr.pr}:all`) ?? false, review: demo ? null : reviews.get(`${pr.repo}#${pr.pr}`) })).join('');
   return `${head}${banner}<div class="pl-list">${body}</div>`;
 };
 
@@ -236,6 +246,8 @@ export function mount(context) {
     if (!action) return;
     if (action === 'demo' || action === 'live') { demo = action === 'demo'; prs = null; error = ''; choices.clear(); paint(); void load(); }
     if (action === 'retry') { error = ''; prs = null; paint(); void load(); }
+    // "N earlier steps" opens the blocks that hold the steps that faded out of the stack.
+    if (action === 'all') { const all = event.target.closest('.pl-pr')?.querySelector('.pl-all'); if (all) { all.open = true; all.scrollIntoView?.({ block: 'nearest' }); } }
   };
   root.addEventListener('toggle', onToggle, true);
   root.addEventListener('click', onClick);

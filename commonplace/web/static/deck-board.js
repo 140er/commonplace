@@ -30,11 +30,13 @@ const moves = word => word === 'Building' || word === 'Checking';
 // Only one strip on the board moves at a time (the selected card's, else the first); the others are still dots, so a column of
 // Building cards does not pulse in lockstep.
 const stateProgress = (word, live = true) => moves(word) ? progressHTML({ phase: STATE_PHASE[word], label: `${word}: work is moving`, live }) : '';
-// The state line of the card drawer: a coloured dot, the state word, the stored status, and the progress strip while work moves.
+// The state line of the card drawer: a coloured dot, the state word and the stored status. The progress strip that goes with it
+// (`stateStrip`) sits under the title, so the title does not move.
 export function stateLine(card, me, reserved = '') {
   const word = stateWord(card, me), tone = needsOwner(card, me) ? 'waiting' : card.status === 'done' ? 'live' : 'idle';
-  return `<div class="deck-card-state"><i class="deck-board-dot ${tone}"${phaseAttr(word)} aria-hidden="true"></i>${e(word)}<span aria-hidden="true"> · </span><span data-card-status>${e(STATUS_NAMES[card.status] || card.status)}</span>${reserved}</div>${stateProgress(word)}`;
+  return `<div class="deck-card-state"><i class="deck-board-dot ${tone}"${phaseAttr(word)} aria-hidden="true"></i>${e(word)}<span aria-hidden="true"> · </span><span data-card-status>${e(STATUS_NAMES[card.status] || card.status)}</span>${reserved}</div>`;
 }
+export const stateStrip = (card, me) => stateProgress(stateWord(card, me));
 
 // Display copy only: stored text and action values are never changed.
 const REFERENCE = /(?:\bPR\s*)?(?<!&)#\d+\b/gi;
