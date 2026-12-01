@@ -327,3 +327,45 @@ def test_building_card_state_word_takes_its_phase_colour_and_one_strip_moves(bro
         )
     finally:
         page.close()
+
+
+FRAMES = """async frames => {
+  const read = () => [...document.querySelectorAll('.deck-board .card .dk-field canvas')].map(c => c.getContext('2d').getImageData(0, 0, c.width, c.height).data.join(','));
+  const first = read();
+  for (let i = 0; i < frames; i++) await new Promise(done => requestAnimationFrame(done));
+  return [first, read(), [...document.querySelectorAll('.deck-board .card .dk-field')].map(f => f.dataset.live)];
+}"""
+
+
+def test_only_the_first_building_strip_moves_and_the_others_hold_still(browser):
+    cards = [
+        *CARDS,
+        {
+            **CARD,
+            "number": 6,
+            "title": "Second builder",
+            "status": "doing",
+            "need": "working",
+            "ask": None,
+        },
+        {
+            **CARD,
+            "number": 7,
+            "title": "Third builder",
+            "status": "doing",
+            "need": "working",
+            "ask": None,
+        },
+    ]
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    try:
+        open_board(page, cards=cards)
+        before, after, live = page.evaluate(FRAMES, 30)
+        assert live == ["true", "false", "false"], live
+        assert before[0] != after[0], "the live strip changes between frames"
+        assert before[1] == after[1] and before[2] == after[2], "the others do not move"
+        assert any(int(v) > 0 for v in after[1].split(",")[3::4]), (
+            "a still strip is drawn, not blank"
+        )
+    finally:
+        page.close()

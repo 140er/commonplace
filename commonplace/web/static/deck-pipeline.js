@@ -80,12 +80,16 @@ export function stepLog(step, pr) {
 // The quiet line under a step's log: where to read more (gate verdict, check log) and how long it waited before it began.
 function stepMeta(step, pr) {
   const wait = step.wait, parts = [linkHTML(step, pr)];
+  // When the run stopped here, say how many later steps never ran.
+  const skipped = stepState(step) === 'fail' ? pr.steps.slice(pr.steps.indexOf(step) + 1).filter(next => !next.present || next.state === 'pending').length : 0;
   if (wait && !wait.overlap && wait.seconds >= 5) parts.push(e(wait.ongoing ? `waiting ${duration(wait.seconds)} so far` : `waited ${duration(wait.seconds)} before it`));
+  if (skipped) parts.push(`${skipped} ${skipped === 1 ? 'step' : 'steps'} not run`);
   return parts.filter(Boolean).join(' · ');
 }
 // The steps that happened, in flow order; a step that was skipped or never started is not a card.
 const happened = pr => pr.steps.filter(step => step.present && step.state !== 'skipped');
-const stripOf = step => stripHTML({ state: stepState(step), phase: stepPhase(step), title: step.label, time: duration(step.duration), attrs: ` data-step="${e(step.step)}"` });
+const rangeOf = step => { const from = clock(step.start), to = clock(step.end); return from && to && from !== to ? `${from}–${to}` : from; };
+const stripOf = step => stripHTML({ state: stepState(step), phase: stepPhase(step), title: step.label, time: duration(step.duration), range: rangeOf(step), attrs: ` data-step="${e(step.step)}"` });
 const summaryOf = (pr, steps) => {
   const lead = pr.lead || {};
   return summaryHTML({ title: PR_WORDS[pr.state] || 'Done', total: duration(lead.seconds), steps: steps.map(step => ({ title: step.label, time: duration(step.duration), state: stepState(step), href: /^https:\/\//i.test(step.ref || '') ? step.ref : '' })),

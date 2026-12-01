@@ -212,45 +212,49 @@ function liveRunHTML(job) {
   const parts = runParts(job), { cancel, resolve, reason } = parts;
   const words = STATE_WORDS[job.state] || job.state, running = job.state === "started", sofar = since(job);
   const body = `${metaLine(parts, job)}${reason}${runLedgerHTML(job, true)}${cancel}${resolve}`;
+  // Only a started run is "running": it pulses its mark and sweeps its field. A start that waits (queued, picked up, starting)
+  // shows the clock mark and an empty field; an unclear one shows a neutral, empty field and says so.
   const card = cardHTML({
-    state: job.state === "uncertain" ? "queued" : "running", phase: LIVE_PHASES[job.state] || "gold", title: LIVE_TITLES[job.state] || words,
-    time: sofar == null ? "" : duration(sofar), live: running && sofar != null ? sofar : null, stamp: clock(job.run?.started_at || job.updated_at), log: words, body,
+    state: running ? "running" : "queued", phase: job.state === "uncertain" ? "" : LIVE_PHASES[job.state] || "gold", title: LIVE_TITLES[job.state] || words,
+    time: sofar == null ? "" : running ? duration(sofar) : job.state === "uncertain" ? ago(job.updated_at) : `waiting ${duration(sofar)}`, live: running && sofar != null ? sofar : null,
+    stamp: clock(job.run?.started_at || job.updated_at), log: running ? (job.machine_label ? `Running on ${job.machine_label}` : "Running") : words, progress: running ? null : 0, body,
     label: `${LIVE_TITLES[job.state] || words}: ${words}`,
   });
-  // A machine that is waiting or unsure shows a still field; only a started run moves.
-  return `<li data-run="${e(job.job)}" data-state="${e(job.state)}">${running ? card : card.replace('data-live="true"', 'data-live="false"')}</li>`;
+  return `<li data-run="${e(job.job)}" data-state="${e(job.state)}">${card}</li>`;
 }
 
-// What a finished run says about itself: how long it took, or else how long ago it was, once.
+// What a finished run says about itself: how long it ran ("ran 14m 00s"), or else how long ago it was ("21h ago"), once.
 const spanOf = (job) => seconds(job.run?.started_at, job.run?.ended_at);
-const headTime = (job) => (spanOf(job) == null ? ago(job.updated_at) : duration(spanOf(job)));
+const headTime = (job) => (spanOf(job) == null ? ago(job.updated_at) : `ran ${duration(spanOf(job))}`);
 // The one-line reason of a run that did not go well, shown on its strip so it reads at a glance.
-const noteOf = (job) => unreported(job) ? "No end reported" : outcomeWords(job.outcome_code) || (endOf(job) === "fail" ? "The run reported an error before it ended." : "");
+const noteOf = (job) => unreported(job) ? "Started, and nothing more was reported" : outcomeWords(job.outcome_code) || (endOf(job) === "fail" ? "The run reported an error before it ended." : "");
+const finishedTitle = (job) => unreported(job) ? "No end reported" : titleOf(job);
 
 function finishedRunHTML(job, depth) {
   const parts = runParts(job), note = endOf(job) === "pass" ? "" : noteOf(job);
   const body = `${metaLine(parts, job)}${note ? "" : parts.reason}${runLedgerHTML(job, true)}`;
-  const strip = stripHTML({ state: endOf(job), phase: "", title: titleOf(job), time: headTime(job), note, body });
+  const strip = stripHTML({ state: endOf(job), phase: "", title: finishedTitle(job), time: unreported(job) ? ago(job.run?.started_at || job.updated_at) : headTime(job), note, body });
   return `<li data-run="${e(job.job)}" data-state="${e(job.state)}" data-depth="${depth}">${strip}</li>`;
 }
 
 // With no run going, a failure or a start with no reported end is the card in front (still, no field), so the section opens on it.
 function lastRunHTML(job) {
   const parts = runParts(job), end = endOf(job), lost = unreported(job);
-  const log = lost ? `Started ${ago(job.run?.started_at || job.updated_at) || "earlier"}, no end reported` : outcomeWords(job.outcome_code) || titleOf(job);
+  const log = lost ? noteOf(job) : outcomeWords(job.outcome_code) || titleOf(job);
   const body = `${metaLine(parts, job)}${runLedgerHTML(job, true)}`;
-  const card = cardHTML({ state: end, phase: "", title: titleOf(job), time: headTime(job), stamp: clock(job.run?.ended_at || job.updated_at), log, field: false, body, label: titleOf(job) });
+  const card = cardHTML({ state: end, phase: "", title: finishedTitle(job), time: lost ? ago(job.run?.started_at || job.updated_at) : headTime(job), stamp: clock(job.run?.ended_at || job.run?.started_at || job.updated_at), log, field: false, body, label: finishedTitle(job) });
   return `<li data-run="${e(job.job)}" data-state="${e(job.state)}">${card}</li>`;
 }
 
-// The list for a card's runs: older finished runs first, the nearest three stacked, the rest folded away, the live runs last.
+// The list for a card's runs: the live runs first (on a phone the drawer shows the top of the section above its action bar),
+// then a failure or lost start as the card, then the finished runs as strips, newest nearest, three stacked and the rest folded.
 function runDeckHTML(jobs, working) {
   const live = liveJobs(jobs, working), done = jobs.filter((job) => !live.includes(job));
-  const last = done.at(-1), front = !live.length && last && endOf(last) !== "pass" ? last : null, behind = front ? done.slice(0, -1) : done;
-  const shown = behind.slice(-VISIBLE_STRIPS), older = behind.slice(0, behind.length - shown.length);
-  const strips = shown.map((job, index) => finishedRunHTML(job, shown.length - index)).join("");
+  const last = done.at(-1), front = !live.length && last && endOf(last) !== "pass" ? last : null, behind = (front ? done.slice(0, -1) : done).reverse();
+  const shown = behind.slice(0, VISIBLE_STRIPS), older = behind.slice(VISIBLE_STRIPS);
+  const strips = shown.map((job, index) => finishedRunHTML(job, index + 1)).join("");
   const fold = older.length ? `<details class="dk-fold"><summary>${older.length} earlier ${older.length === 1 ? "run" : "runs"}</summary><ul class="run-list dk-runs">${older.map((job) => finishedRunHTML(job, 3)).join("")}</ul></details>` : "";
-  return `${fold}<ul class="run-list dk-runs">${strips}${live.map(liveRunHTML).join("")}${front ? lastRunHTML(front) : ""}</ul>`;
+  return `<ul class="run-list dk-runs">${live.map(liveRunHTML).join("")}${front ? lastRunHTML(front) : ""}${strips}</ul>${fold}`;
 }
 
 const deckLook = () => globalThis.document?.documentElement?.dataset?.ui === "deck";

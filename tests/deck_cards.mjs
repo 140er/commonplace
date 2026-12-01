@@ -122,7 +122,8 @@ test('in the Deck look the running run is a card and finished runs are strips be
   assert.deepEqual(liveJobs(jobs, true).map(item => item.job), ['job_5']);
   // Three strips stack behind the card; the oldest run folds into "earlier runs".
   assert.match(html, /<details class="dk-fold"><summary>1 earlier run<\/summary>/);
-  assert.equal([...html.matchAll(/<li data-run="job_\d" data-state="[a-z]+" data-depth="(\d)">/g)].map(m => m[1]).join(), '3,3,2,1');
+  assert.equal([...html.matchAll(/<li data-run="job_\d" data-state="[a-z]+" data-depth="(\d)">/g)].map(m => m[1]).join(), '1,2,3,3');
+  assert.ok(html.indexOf('<h4>Running</h4>') < html.indexOf('data-depth="1"'), 'the live run comes first, the strips after it');
   const card = html.slice(html.indexOf('<article class="dk-card"'));
   assert.match(card, /data-state="running" data-phase="gold"/);
   assert.match(card, /<h4>Running<\/h4>/);
@@ -145,8 +146,9 @@ test('a start whose end was never reported only moves while its card is being wo
   assert.deepEqual(liveJobs([open, { ...open, job: 'job_2' }], true).map(item => item.job), ['job_2']);
   const quiet = cardRunsHTML([open], '', null, true, false);
   assert.doesNotMatch(quiet, /data-live="true"|data-dk-live|<h4>Running<\/h4>/);
-  assert.match(quiet, /<h4>Started<\/h4>/);
-  assert.match(text(quiet), /Started .* no end reported/);
+  assert.match(quiet, /<h4>No end reported<\/h4>/);
+  assert.match(text(quiet), /Started, and nothing more was reported/);
+  assert.doesNotMatch(text(quiet), /Started 14h ago/);
   assert.equal([...quiet.matchAll(/<div class="dk-field/g)].length, 0, 'no field to animate');
   const alive = cardRunsHTML([open], '', null, true, true);
   assert.match(alive, /<h4>Running<\/h4>[^]*data-live="true"/);
@@ -177,14 +179,46 @@ test('a failed strip shows its reason on a second line and the quiet ledger drop
   assert.match(html, /<code class="run-thread-id" title="Agent thread">thread-1<\/code>/);
 });
 
-test('a run waits for the machine as a still card with Cancel, and an unclear one keeps its choice', () => {
+test('a start that waits is an empty still field with the clock mark; only a started run is "running"', () => {
+  const states = ['queued', 'leased', 'starting', 'uncertain'], phases = { queued: 'blue', leased: 'violet', starting: 'pink', uncertain: '' };
+  for (const state of states) {
+    const html = cardRunsHTML([job({ job: 'job_1', state, thread_id: null })], '', null, true);
+    const card = html.slice(html.indexOf('<article class="dk-card"'));
+    assert.match(card, /^<article class="dk-card" data-state="queued"/, state);
+    assert.match(card, /<svg class="dk-mark" data-state="queued"/, state);
+    assert.match(card, /<div class="dk-field"[^>]*data-state="queued" data-live="false" data-progress="0.000"/, state);
+    assert.doesNotMatch(card, /data-dk-live|data-state="running"/, state);
+    assert.match(card, state === 'uncertain' ? /<span class="dk-time">[0-9a-z ]+ago<\/span>/ : /<span class="dk-time">waiting /, state);
+    if (phases[state]) assert.match(card, new RegExp(`data-phase="${phases[state]}"`), state); else assert.doesNotMatch(card, /data-phase/, 'an unclear run is neutral');
+  }
+  const started = cardRunsHTML([job({ job: 'job_2', run: { ...ended(), status: 'started', ended_at: null } })], '', null, true, true);
+  assert.match(started, /<article class="dk-card" data-state="running" data-phase="gold"/);
+  assert.match(started, /<svg class="dk-mark" data-state="running"/);
+  assert.match(started, /data-live="true"/);
+  assert.match(text(started), /Running on Studio/);
+});
+
+test('waiting runs keep Cancel and the owner\'s choice', () => {
   const html = cardRunsHTML([job({ job: 'job_1', state: 'queued', thread_id: null }), job({ job: 'job_2', state: 'uncertain', thread_id: null })], '', null, true);
   assert.deepEqual([...html.matchAll(/data-run-cancel="(job_\d)"/g)].map(m => m[1]), ['job_1']);
   assert.deepEqual([...html.matchAll(/data-run-resolve="(job_\d)"/g)].map(m => m[1]), ['job_2']);
-  assert.match(html, /data-phase="blue"/);
-  assert.equal([...html.matchAll(/data-live="true"/g)].length, 0, 'only a started run moves');
   assert.match(html, /Waiting for the machine to pick it up/);
   assert.match(html, /It started/);
+});
+
+test('ages and durations are told apart: "ran 14m 00s" for a run, "21h ago" for a start', () => {
+  const html = cardRunsHTML([job({ job: 'job_1', run: ended() }), job({ job: 'job_2', state: 'failed', outcome_code: 'busy', thread_id: null, updated_at: '2020-01-01T00:00:00Z' })], '', null, true);
+  assert.match(html, /<span class="dk-time">ran 14m 00s<\/span>/);
+  assert.match(html, /<span class="dk-time">[0-9]+[dmyh] ago<\/span>/);
+});
+
+test('every pipeline strip carries its start and end clock, and a failed run says how many steps never ran', () => {
+  const row = pr(101), html = deckHTML(row);
+  assert.match(html, /<span class="dk-range">[0-9:]{8}–[0-9:]{8}<\/span><span class="dk-time">/);
+  const failed = pr(102);
+  failed.state = 'failed'; failed.current_step = 'check';
+  Object.assign(failed.steps.find(step => step.step === 'check'), { state: 'fail', running: false, detail: 'Check failed' });
+  assert.match(deckHTML(failed), /<p class="dk-meta">[^<]*6 steps not run<\/p>/);
 });
 
 test('without the Deck look the Runs list stays as it was', () => {
@@ -269,7 +303,10 @@ test('the style sheet: phase colours, monospace logs, thin borders, spring motio
   assert.doesNotMatch(css, /\.dk-layer\[data-depth="[23]"\][^}]*opacity/);
   assert.doesNotMatch(css, /\.dk-runs > li\[data-depth[^}]*opacity/);
   assert.match(css, /--dk-sink: 70%/);
-  assert.match(css, /prefers-reduced-motion: reduce\) \{[^]*\.pl-all > summary::before \{ transition: none; \}/);
+  assert.match(css, /prefers-reduced-motion: reduce\) \{[^]*\.pl-all > summary::before, :root\[data-ui="deck"\] details\.dk-strip > summary \.dk-head::after \{ transition: none; \}/);
+  assert.match(css, /details\.dk-strip\[open\] > summary \.dk-head::after \{ transform: rotate\(-135deg\)/);
+  assert.match(css, /\.dk-note \{[^}]*-webkit-line-clamp: 2/);
+  assert.doesNotMatch(css, /\.dk-stack \{[^}]*max-width/);
   assert.doesNotMatch(css, /\.pl-all > summary::before\)/);
   assert.match(css, /:is\(\.dk-card, [^)]*\) \{ --dk-c: var\(--ink3\); \}/);
   assert.doesNotMatch(css.match(/:is\(\.dk-card, [^)]*\) \{ --dk-c: var\(--ink3\); \}/)[0], /data-card-state/, 'the state word inherits the card colour');

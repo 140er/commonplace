@@ -58,8 +58,9 @@ export function cardHTML({ state = 'running', phase = '', title, time = '', live
   return `<article class="dk-card" data-state="${e(state)}"${phaseAttr(phase)}${attrs} aria-label="${e(words)}"><header class="dk-head">${markHTML(state)}<h4>${e(title)}</h4>${timeHTML(time, live)}</header>${field ? fieldHTML({ phase, state, progress }) : ''}${logHTML(stamp, log)}${meta ? `<p class="dk-meta">${meta}</p>` : ''}${body}</article>`;
 }
 /** The header strip of a finished item. With a `body` it opens to show it; without one it is plain. */
-export function stripHTML({ state = 'pass', phase = '', title, time = '', note = '', body = '', attrs = '' }) {
-  const head = `${markHTML(state)}<h4>${e(title)}</h4>${timeHTML(time)}`;
+export function stripHTML({ state = 'pass', phase = '', title, time = '', range = '', note = '', body = '', attrs = '' }) {
+  // `range` is the muted start-end clock of the item (hidden on a phone, where the header has no room for it).
+  const head = `${markHTML(state)}<h4>${e(title)}</h4>${range ? `<span class="dk-range">${e(range)}</span>` : ''}${timeHTML(time)}`;
   // A `note` is one truncated line under the header, so the reason shows without opening the strip.
   const line = note ? `<p class="dk-note">${e(note)}</p>` : '';
   return body ? `<details class="dk-strip" data-state="${e(state)}"${phaseAttr(phase)}${attrs}><summary><span class="dk-head">${head}</span>${line}</summary><div class="dk-strip-body">${body}</div></details>`
@@ -93,7 +94,7 @@ export function summaryHTML({ state = 'pass', phase = 'green', title, total = ''
 export const progressHTML = ({ phase, label, state = 'running', progress = null, live = state === 'running' }) => `<div class="dk-progress"${phaseAttr(phase)} role="img" aria-label="${e(label)}">${fieldHTML({ phase, state, progress, live, slim: true })}</div>`;
 
 // ── Motion: the progress fields and the live durations ──
-const STEP = 7, SLIM_STEP = 4;
+const STEP = 7, SLIM_STEP = 4, STILL_EDGE = 0.35;
 // A small stable hash so the same dot always gets the same particle behaviour.
 const hash = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 function drawField(canvas, t, reduced) {
@@ -113,7 +114,10 @@ function drawField(canvas, t, reduced) {
   const state = field.dataset.state, live = field.dataset.live === 'true' && !reduced;
   const progress = field.dataset.progress === undefined ? null : Number(field.dataset.progress);
   // The edge of the filled part: the stated progress, a band that travels along, or the whole field for a finished item.
-  const edge = state === 'running' && progress === null ? ((t * 0.11) % 1.25) - 0.1 : progress ?? 1;
+  // A running field that is not live holds still at a fixed edge, so a column of them does not sweep in unison; a field that
+  // has not started (queued, pending, or a stated progress of 0) is empty.
+  const empty = state === 'queued' || state === 'pending' || progress === 0;
+  const edge = state === 'running' && progress === null ? (live ? ((t * 0.11) % 1.25) - 0.1 : STILL_EDGE) : progress ?? 1;
   context.fillStyle = colour;
   for (let c = 0; c < cols; c++) {
     const x = c / Math.max(1, cols - 1);
@@ -124,7 +128,7 @@ function drawField(canvas, t, reduced) {
       if (state === 'running' && progress === null) {
         const near = Math.exp(-(((x - edge) / 0.16) ** 2));
         alpha += near * (0.25 + 0.6 * wave); radius += near * 0.5; lift = live ? Math.sin(c * 0.3 - t * 2.1) * near * 1.4 : 0;
-      } else if (x <= edge) {
+      } else if (!empty && x <= edge) {
         alpha += state === 'fail' ? (hash(seed) > 0.45 ? 0.6 : 0.12) : 0.25 + 0.5 * wave;
         radius += state === 'fail' ? 0.2 : 0.35; lift = live ? Math.sin(c * 0.3 - t * 2.1) * 0.9 : 0;
       } else if (live && hash(seed) > 0.965) {
@@ -156,19 +160,21 @@ export function startFields(root) {
     const seconds = (Date.now() - begun) / 1000;
     for (const node of clocks) node.textContent = duration(Number(node.dataset.dkLive) + seconds);
   };
+  // Only a live field is redrawn every frame; the rest are drawn once (and again when their box changes).
+  const moving = reduced ? [] : fields.filter(canvas => canvas.parentElement.dataset.live === 'true');
   const draw = time => { for (const canvas of fields) drawField(canvas, (time ?? 0) / 1000, reduced); };
   const loop = time => {
     if (stopped) return;
     if (root.isConnected === false) return stop();
-    draw(time);
+    for (const canvas of moving) drawField(canvas, (time ?? 0) / 1000, reduced);
     frame = win.requestAnimationFrame(loop);
   };
   if (clocks.length) { tickClocks(); timer = win.setInterval(tickClocks, 1000); }
   if (fields.length) {
     draw(0);
-    if (!reduced && typeof win.requestAnimationFrame === 'function' && fields.some(canvas => canvas.parentElement.dataset.live === 'true')) frame = win.requestAnimationFrame(loop);
+    if (moving.length && typeof win.requestAnimationFrame === 'function') frame = win.requestAnimationFrame(loop);
     // A still field redraws when its box changes (a closed section opening, the window resizing).
-    if (typeof win.ResizeObserver === 'function') { observer = new win.ResizeObserver(() => { if (!stopped) draw(0); }); for (const canvas of fields) observer.observe(canvas.parentElement); }
+    if (typeof win.ResizeObserver === 'function') { observer = new win.ResizeObserver(() => { if (!stopped) for (const canvas of fields) if (!moving.includes(canvas)) drawField(canvas, 0, reduced); }); for (const canvas of fields) observer.observe(canvas.parentElement); }
   }
   return stop;
 }

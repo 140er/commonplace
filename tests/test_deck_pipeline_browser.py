@@ -300,7 +300,7 @@ CONTRAST = """() => {
   const ratio = (a, b) => { const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
   return [...document.querySelectorAll('.dk-layer .dk-strip')].flatMap(strip => {
     const layer = strip.closest('.dk-layer'), back = pixel(getComputedStyle(strip).backgroundColor);
-    return [...strip.querySelectorAll('h4, .dk-time')].map(el => ({ depth: layer.dataset.depth, text: el.textContent.trim(), ratio: ratio(pixel(getComputedStyle(el).color), back), opacity: Number(getComputedStyle(layer).opacity) }));
+    return [...strip.querySelectorAll('h4, .dk-time, .dk-range, .dk-note')].map(el => ({ depth: layer.dataset.depth, text: el.textContent.trim(), ratio: ratio(pixel(getComputedStyle(el).color), back), opacity: Number(getComputedStyle(layer).opacity) }));
   });
 }"""
 
