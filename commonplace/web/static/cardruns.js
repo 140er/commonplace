@@ -137,13 +137,15 @@ export function tokenWords(run) {
   return `Tokens: ${input ? `${count(run.input_tokens)} in` : "in not reported"} · ${output ? `${count(run.output_tokens)} out` : "out not reported"}`;
 }
 
-// Cost is stored in millionths of the currency unit, so no float ever rounds it.
-export function costWords(run) {
-  if (!known(run?.cost_micros) || !/^[A-Z]{3}$/.test(run.currency || "")) return "Cost not reported";
+// Cost is stored in millionths of the currency unit, so no float ever rounds it. `costAmount` is the number and unit alone ("" when
+// nobody reported it); the Deck strip shows it on its header line.
+export function costAmount(run) {
+  if (!known(run?.cost_micros) || !/^[A-Z]{3}$/.test(run.currency || "")) return "";
   const whole = Math.floor(run.cost_micros / 1e6);
   const fraction = String(run.cost_micros % 1e6).padStart(6, "0").replace(/0{1,4}$/, "");
-  return `Cost: ${count(whole)}.${fraction} ${run.currency}`;
+  return `${count(whole)}.${fraction} ${run.currency}`;
 }
+export const costWords = (run) => (costAmount(run) ? `Cost: ${costAmount(run)}` : "Cost not reported");
 
 function logHTML(ref) {
   if (typeof ref !== "string" || !ref) return "";
@@ -198,7 +200,7 @@ export function liveJobs(jobs, working = false) {
   return jobs.filter((job) => ACTIVE.includes(job.state) || job === newest);
 }
 const LIVE_TITLES = { queued: "Queued", leased: "Picked up", starting: "Starting", started: "Running", uncertain: "Not clear" };
-const LIVE_PHASES = { queued: "blue", leased: "violet", starting: "pink", started: "gold", uncertain: "gold" };
+const LIVE_PHASES = { queued: "blue", leased: "violet", starting: "pink" };
 const unreported = (job) => job.state === "started" && !job.run?.ended_at;
 // The mark of a finished run: it ran to its end, it ended in an error, or it never ran or has no reported end.
 function endOf(job) {
@@ -209,20 +211,29 @@ const seconds = (from, to) => { const span = (Date.parse(to) - Date.parse(from))
 const since = (job) => seconds(job.run?.started_at || job.updated_at, new Date().toISOString());
 const titleOf = (job) => runStateWords(job) || STATE_WORDS[job.state] || job.state;
 
-function liveRunHTML(job) {
+// The card's start refusal says the machine or its worker cannot be reached: whatever the machine "has" cannot be followed.
+export const UNREACHABLE = ["worker_unavailable", "machine_unavailable"];
+export const isUnreachable = (start) => UNREACHABLE.includes(start?.refusal);
+// The phase colour of a run that is going: the card's own (blue while Building, pink while Checking). Gold is kept for "Needs you".
+export const livePhase = (card) => (card?.need === "checks" ? "pink" : "blue");
+
+function liveRunHTML(job, { unreachable = false, phase = "blue" } = {}) {
   const parts = runParts(job), { cancel, resolve, reason } = parts;
-  const words = STATE_WORDS[job.state] || job.state, running = job.state === "started", sofar = since(job);
+  const words = STATE_WORDS[job.state] || job.state, sofar = since(job);
+  // An unreachable machine makes every live run "not clear": a still card, no clock, no moving field (Cancel and the choice stay).
+  const lost = unreachable || job.state === "uncertain", running = job.state === "started" && !lost;
   // A started run says where it started in its log line, so its meta line carries only the thread.
   const body = `${metaLine(parts, job, true, !running)}${reason}${runLedgerHTML(job, true)}${cancel}${resolve}`;
-  // Only a started run is "running": it pulses its mark and sweeps its field. A start that waits (queued, picked up, starting)
-  // shows the clock mark and an empty field; an unclear one shows a neutral, empty field and says so.
+  // Only a started run on a reachable machine is "running": it pulses its mark and sweeps its field. A start that waits (queued,
+  // picked up, starting) shows the clock mark and an empty field; an unclear one shows a neutral, empty field and says so.
   // Every live time keeps counting on the 1 s clock ("waiting 14s" next to a stuck start must not stand still); only a started run's field moves.
-  const unclear = job.state === "uncertain", label = running ? "" : unclear ? "not clear for" : "waiting";
+  const label = running ? "" : lost ? "not clear for" : "waiting";
+  const log = running ? (job.machine_label ? `Started on ${job.machine_label}` : "Started") : unreachable && job.state !== "uncertain" ? "The machine cannot be reached, so this run cannot be followed" : words;
   const card = cardHTML({
-    state: running ? "running" : unclear ? "unclear" : "queued", phase: unclear ? "" : LIVE_PHASES[job.state] || "gold", title: LIVE_TITLES[job.state] || words,
-    time: sofar == null ? "" : duration(sofar), live: sofar, liveLabel: label,
-    stamp: clock(job.run?.started_at || job.updated_at), log: running ? (job.machine_label ? `Started on ${job.machine_label}` : "Started") : words, progress: running ? null : 0, body,
-    label: `${LIVE_TITLES[job.state] || words}: ${words}`,
+    state: running ? "running" : lost ? "unclear" : "queued", phase: lost ? "" : running ? phase : LIVE_PHASES[job.state] || phase, title: lost ? "Not clear" : LIVE_TITLES[job.state] || words,
+    time: sofar == null ? "" : duration(sofar), live: unreachable && job.state !== "uncertain" ? null : sofar, liveLabel: label,
+    stamp: clock(job.run?.started_at || job.updated_at), log, progress: running ? null : 0, body,
+    label: `${lost ? "Not clear" : LIVE_TITLES[job.state] || words}: ${words}`,
   });
   return `<li data-run="${e(job.job)}" data-state="${e(job.state)}">${card}</li>`;
 }
@@ -238,7 +249,7 @@ function finishedRunHTML(job, depth, opened = new Set()) {
   // The strip's one line under its header: why it went badly, else the thread it ran in. Tokens and cost stay behind the chevron.
   const parts = runParts(job), why = endOf(job) === "pass" ? "" : noteOf(job), note = why || (job.thread_id ? `Thread ${job.thread_id}` : "");
   const body = `${metaLine(parts, job, !note)}${why ? "" : parts.reason}${runLedgerHTML(job, true)}`;
-  const strip = stripHTML({ state: endOf(job), phase: "", title: finishedTitle(job), time: unreported(job) ? ago(job.run?.started_at || job.updated_at) : headTime(job), note, body, open: opened.has(job.job) });
+  const strip = stripHTML({ state: endOf(job), phase: "", title: finishedTitle(job), time: unreported(job) ? ago(job.run?.started_at || job.updated_at) : headTime(job), note, cost: job.state === "started" ? costAmount(job.run) : "", body, open: opened.has(job.job) });
   return `<li data-run="${e(job.job)}" data-state="${e(job.state)}" data-depth="${depth}">${strip}</li>`;
 }
 
@@ -253,21 +264,21 @@ function lastRunHTML(job) {
 
 // The list for a card's runs: the live runs first (on a phone the drawer shows the top of the section above its action bar),
 // then a failure or lost start as the card, then the finished runs as strips, newest nearest, three stacked and the rest folded.
-function runDeckHTML(jobs, working, opened) {
+function runDeckHTML(jobs, working, opened, { start = null, phase = "blue" } = {}) {
   const live = liveJobs(jobs, working), done = jobs.filter((job) => !live.includes(job));
   const last = done.at(-1), front = !live.length && last && endOf(last) !== "pass" ? last : null, behind = (front ? done.slice(0, -1) : done).reverse();
   const shown = behind.slice(0, VISIBLE_STRIPS), older = behind.slice(VISIBLE_STRIPS);
   const strips = shown.map((job, index) => finishedRunHTML(job, index + 1, opened)).join("");
   const fold = older.length ? `<details class="dk-fold"${opened.has(FOLD) ? " open" : ""}><summary>${older.length} earlier ${older.length === 1 ? "run" : "runs"}</summary><ul class="run-list dk-runs">${older.map((job) => finishedRunHTML(job, 3, opened)).join("")}</ul></details>` : "";
-  return `<ul class="run-list dk-runs">${live.map(liveRunHTML).join("")}${front ? lastRunHTML(front) : ""}${strips}</ul>${fold}`;
+  return `<ul class="run-list dk-runs">${live.map((job) => liveRunHTML(job, { unreachable: isUnreachable(start), phase })).join("")}${front ? lastRunHTML(front) : ""}${strips}</ul>${fold}`;
 }
 
 const deckLook = () => globalThis.document?.documentElement?.dataset?.ui === "deck";
 
 // The inner HTML of the section for a loaded list; `note` is the last refusal or confirmation.
 // `opened` holds the strips (job ids) and the fold the person has open, so a redraw keeps them open.
-export function cardRunsHTML(jobs, note = "", start = null, deck = deckLook(), working = false, opened = new Set()) {
-  const list = !jobs.length ? `<p class="run-empty">No bot run has started on this card.</p>` : deck ? runDeckHTML(jobs, working, opened) : `<ul class="run-list">${jobs.map(runHTML).join("")}</ul>`;
+export function cardRunsHTML(jobs, note = "", start = null, deck = deckLook(), working = false, opened = new Set(), phase = "blue") {
+  const list = !jobs.length ? `<p class="run-empty">No bot run has started on this card.</p>` : deck ? runDeckHTML(jobs, working, opened, { start, phase }) : `<ul class="run-list">${jobs.map(runHTML).join("")}</ul>`;
   return `<div class="sec-h"><h3>Runs</h3></div>${list}${startHTML(start, jobs)}<p class="run-note" role="status" aria-live="polite">${e(note)}</p>`;
 }
 
@@ -280,7 +291,7 @@ const openStrips = new Map();
 const openOf = (card) => openStrips.get(keyOf(card)) || new Set();
 
 // The one insertion renderDetails makes: an empty, hidden section, or the last known list.
-export const cardRunsSlot = (card) => slotHTML(cache.has(keyOf(card)) ? cardRunsHTML(cache.get(keyOf(card)).jobs, "", cache.get(keyOf(card)).start, undefined, isWorking(card), openOf(card)) : "");
+export const cardRunsSlot = (card) => slotHTML(cache.has(keyOf(card)) ? cardRunsHTML(cache.get(keyOf(card)).jobs, "", cache.get(keyOf(card)).start, undefined, isWorking(card), openOf(card), livePhase(card)) : "");
 
 // Load the card's runs into the slot inside `mount` and wire Cancel and the owner's choice.
 export async function attachCardRuns(mount, card, { api = request } = {}) {
@@ -296,7 +307,7 @@ export async function attachCardRuns(mount, card, { api = request } = {}) {
     current = { jobs, start };
     cache.set(key, current);
     stopMotion();
-    slot.innerHTML = cardRunsHTML(jobs, note, start, undefined, isWorking(card), openOf(card));
+    slot.innerHTML = cardRunsHTML(jobs, note, start, undefined, isWorking(card), openOf(card), livePhase(card));
     slot.hidden = false;
     stopMotion = startFields(slot);
     for (const [name, value] of Object.entries(picked)) {

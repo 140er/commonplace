@@ -33,6 +33,7 @@ JOBS = [
     {**JOB, "job": "job_l", "state": "leased"},
     {**JOB, "job": "job_s", "state": "starting"},
     {**JOB, "job": "job_u", "state": "uncertain"},
+    {**JOB, "job": "job_x", "state": "starting", "unreachable": True},
     {
         **JOB,
         "job": "job_r",
@@ -52,7 +53,7 @@ def mount(page, motion):
       const root = document.querySelector('#root');
       const jobs = JOBS;
       // One section per job, so each field is read on its own; the started run counts as being worked on.
-      root.innerHTML = jobs.map(job => `<section class="card-runs" data-job="${job.job}">${cardRunsHTML([job], '', null, true, true)}</section>`).join('');
+      root.innerHTML = jobs.map(job => `<section class="card-runs" data-job="${job.job}">${cardRunsHTML([job], '', job.unreachable ? { configured: true, refusal: 'worker_unavailable' } : null, true, true)}</section>`).join('');
       startFields(root);
       await document.fonts.ready;
       window.ready = true;
@@ -114,6 +115,14 @@ def test_only_a_started_run_lights_its_field_and_pulses_its_mark(pw, motion):
                 and row["pulse"] == "none"
             ), row
             assert row["live"] == "false", row
+        # A machine that cannot be reached: the run is "not clear", drawn still and empty.
+        lost = rows["job_x"]
+        assert (
+            lost["lit"] == 0
+            and lost["markState"] == "unclear"
+            and lost["live"] == "false"
+            and lost["pulse"] == "none"
+        ), lost
         running = rows["job_r"]
         # Moving, the band lights dots; under reduced motion the field rests as an even row of faint dots, with no band.
         assert (running["lit"] == 0) == (motion == "reduce"), running
@@ -139,6 +148,6 @@ def test_a_live_field_changes_between_frames_and_a_waiting_one_does_not(pw):
             }"""
         )
         changed = [a != b for a, b in zip(first, second)]
-        assert changed == [False, False, False, False, True], changed
+        assert changed == [False, False, False, False, False, True], changed
     finally:
         browser.close()

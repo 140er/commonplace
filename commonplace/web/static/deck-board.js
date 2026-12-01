@@ -27,9 +27,9 @@ export function stateWord(card, me, needs) {
 const STATE_PHASE = { Building: 'blue', Checking: 'pink', 'In review': 'violet', 'Needs you': 'gold', Live: 'green' };
 const phaseAttr = word => STATE_PHASE[word] ? ` data-phase="${STATE_PHASE[word]}"` : '';
 const moves = word => word === 'Building' || word === 'Checking';
-// Only one strip on the board moves at a time (the selected card's, else the first); the others are still dots, so a column of
-// Building cards does not pulse in lockstep.
-const stateProgress = (word, live = true) => moves(word) ? progressHTML({ phase: STATE_PHASE[word], label: `${word}: work is moving`, live }) : '';
+// Only one strip is drawn on the board: the selected card's, else the first. The other Building cards show none (a resting strip
+// would read as a stray rule or a 0% bar), so a column of Building cards does not pulse or sweep in lockstep.
+const stateProgress = (word, live = true) => moves(word) && live ? progressHTML({ phase: STATE_PHASE[word], label: `${word}: work is moving`, live }) : '';
 // The state line of the card drawer: a coloured dot, the state word and the stored status. The progress strip that goes with it
 // (`stateStrip`) sits under the title, so the title does not move.
 export function stateLine(card, me, reserved = '') {

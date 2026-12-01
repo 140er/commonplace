@@ -90,9 +90,10 @@ function stepMeta(step, pr) {
 const happened = pr => pr.steps.filter(step => step.present && step.state !== 'skipped');
 const rangeOf = step => { const from = clock(step.start), to = clock(step.end); return from && to && from !== to ? `${from}–${to}` : from; };
 // A strip carries what the old block showed: how long the step waited before it, when it ran, the link and its one-line detail.
-// (The strips overlap, so a second line would be hidden: everything sits on the header line, and a phone leaves it for the blocks.)
+// (Strips overlap, so on a wide screen everything sits on the header line; on a phone the wait moves to the one-line note under it, so the
+// step name keeps the width.)
 const waitOf = step => step.wait && !step.wait.overlap && step.wait.seconds >= 5 ? `waited ${duration(step.wait.seconds)}` : '';
-const stripOf = step => stripHTML({ state: stepState(step), phase: stepPhase(step), title: step.label, time: duration(step.duration), wait: waitOf(step), range: rangeOf(step), detail: step.detail || '', link: linkHTML(step), attrs: ` data-step="${e(step.step)}"` });
+const stripOf = step => stripHTML({ state: stepState(step), phase: stepPhase(step), title: step.label, time: duration(step.duration), wait: waitOf(step), note: waitOf(step), range: rangeOf(step), detail: step.detail || '', link: linkHTML(step), attrs: ` data-step="${e(step.step)}"` });
 // The headline is the lead time up to a healthy deploy; a step that began after that (the backup proof) is named so the numbers reconcile.
 const afterReady = (step, lead) => lead?.to && step.start && Date.parse(step.start) >= Date.parse(lead.to) ? 'after ready' : '';
 const summaryOf = (pr, steps) => {
@@ -113,7 +114,7 @@ export function frontOf(pr) {
 }
 /** True while the front step really runs: only such a pull request is the one that moves. */
 export const runsNow = pr => pr.state === 'running' && !!frontOf(pr) && stepState(frontOf(pr)) === 'running';
-export function deckHTML(pr, { moving = true } = {}) {
+export function deckHTML(pr, { moving = true, earlier = false } = {}) {
   const steps = happened(pr);
   if (!steps.length) return '';
   const label = `Steps of pull request ${pr.pr}`, key = `${pr.repo}#${pr.pr}`;
@@ -129,10 +130,10 @@ export function deckHTML(pr, { moving = true } = {}) {
     stamp: clock(active.end || active.start || active.queued_at || active.last_at), log: stepLog(active, pr),
     progress, meta: stepMeta(active, pr), body: nextHTML(active, pr), attrs: ` data-step="${e(active.step)}"`,
   });
-  // Older steps fade out of the stack: say so, and let the line open the blocks that hold them.
-  const older = before.length - VISIBLE_STRIPS;
-  const cue = older > 0 ? `<button type="button" class="dk-earlier" data-pl="all">${older} earlier ${older === 1 ? 'step' : 'steps'}</button>` : '';
-  return cue + stackHTML({ strips: before.map(stripOf), front, label, key });
+  // Only the nearest steps stack behind the card; the older ones open in place under "N earlier steps" (like a card's earlier runs).
+  const older = before.slice(0, Math.max(0, before.length - VISIBLE_STRIPS)), near = before.slice(older.length);
+  const fold = older.length ? `<details class="dk-earlier"${earlier ? ' open' : ''}><summary>${older.length} earlier ${older.length === 1 ? 'step' : 'steps'}</summary><div class="dk-earlier-list">${older.map(stripOf).join('')}</div></details>` : '';
+  return fold + stackHTML({ strips: near.map(stripOf), front, label, key });
 }
 // What is left, at a glance: the next two steps and how many more follow.
 function nextHTML(active, pr) {
@@ -159,7 +160,7 @@ export function reviewChip(review) {
 }
 const reviewLink = review => Number.isInteger(review?.card) && review.card > 0 ? `<a href="#/card/${review.card}" data-pl-review-card>Review comments on card #${review.card}</a>` : '';
 
-export function prHTML(pr, { open = true, review = null, all = false, moving = true } = {}) {
+export function prHTML(pr, { open = true, review = null, all = false, earlier = false, moving = true } = {}) {
   const lead = pr.lead || {}, slow = pr.slowest, wait = pr.longest_wait;
   const leadNote = lead.in_progress ? 'so far' : pr.state === 'failed' ? 'until it stopped' : lead.basis === 'first_event' ? 'from the first step' : '';
   const stats = [
@@ -170,7 +171,7 @@ export function prHTML(pr, { open = true, review = null, all = false, moving = t
   ].join('');
   const flow = pr.steps.map((step, index) => `<li class="pl-cell" data-step="${e(step.step)}" data-state="${step.present ? step.state : 'pending'}"${pr.slowest?.step === step.step ? ' data-slowest="true"' : ''}>${blockHTML(step, pr)}${index < pr.steps.length - 1 ? connectorHTML(pr.steps[index + 1], pr) : ''}</li>`).join('');
   const url = `https://github.com/${pr.repo}/pull/${pr.pr}`;
-  return `<details class="pl-pr" data-pr="${e(pr.repo)}#${pr.pr}" data-state="${pr.state}"${open ? ' open' : ''}><summary><span class="pl-title"><b>#${pr.pr}</b> ${e(pr.title || 'Pull request')}</span><span class="pl-pill" data-state="${pr.state}">${PR_WORDS[pr.state] || ''}</span>${reviewChip(review)}<span class="pl-stats">${stats}</span></summary><p class="pl-meta"><a href="${e(url)}" target="_blank" rel="noopener noreferrer">Pull request #${pr.pr}</a><span>${e(pr.repo)}</span>${reviewChip(review) ? reviewLink(review) : ''}</p><div class="pl-deck" data-pl-deck>${deckHTML(pr, { moving })}</div><details class="pl-all"${all ? ' open' : ''}><summary>All steps and waits</summary><ol class="pl-flow" aria-label="Steps of pull request ${pr.pr}">${flow}</ol></details></details>`;
+  return `<details class="pl-pr" data-pr="${e(pr.repo)}#${pr.pr}" data-state="${pr.state}"${open ? ' open' : ''}><summary><span class="pl-title"><b>#${pr.pr}</b> ${e(pr.title || 'Pull request')}</span><span class="pl-pill" data-state="${pr.state}">${PR_WORDS[pr.state] || ''}</span>${reviewChip(review)}<span class="pl-stats">${stats}</span></summary><p class="pl-meta"><a href="${e(url)}" target="_blank" rel="noopener noreferrer">Pull request #${pr.pr}</a><span>${e(pr.repo)}</span>${reviewChip(review) ? reviewLink(review) : ''}</p><div class="pl-deck" data-pl-deck>${deckHTML(pr, { moving, earlier })}</div><details class="pl-all"${all ? ' open' : ''}><summary>All steps and waits</summary><ol class="pl-flow" aria-label="Steps of pull request ${pr.pr}">${flow}</ol></details></details>`;
 }
 
 // ── The page ──
@@ -183,7 +184,7 @@ export const pageHTML = ({ prs = null, demo = false, error = '', choices = new M
   if (error) body = `<p class="pl-error" role="alert">${e(error)} <button type="button" class="btn" data-pl="retry">Try again</button></p>`;
   else if (prs === null) body = `<p class="pl-loading" role="status">${artHTML('loading')}Loading…</p>`;
   else if (!prs.length) body = emptyHTML();
-  else body = prs.map((pr, index) => prHTML(pr, { moving: pr === prs.find(runsNow), open: choices.get(`${pr.repo}#${pr.pr}`) ?? index < 3, all: choices.get(`${pr.repo}#${pr.pr}:all`) ?? false, review: demo ? null : reviews.get(`${pr.repo}#${pr.pr}`) })).join('');
+  else body = prs.map((pr, index) => prHTML(pr, { moving: pr === prs.find(runsNow), open: choices.get(`${pr.repo}#${pr.pr}`) ?? index < 3, all: choices.get(`${pr.repo}#${pr.pr}:all`) ?? false, earlier: choices.get(`${pr.repo}#${pr.pr}:earlier`) ?? false, review: demo ? null : reviews.get(`${pr.repo}#${pr.pr}`) })).join('');
   return `${head}${banner}<div class="pl-list">${body}</div>`;
 };
 
@@ -236,8 +237,9 @@ export function mount(context) {
     paint();
   }
   const onToggle = event => {
-    const target = event.target, all = target?.classList?.contains('pl-all');
-    const key = all ? target.parentElement?.dataset?.pr && `${target.parentElement.dataset.pr}:all` : target?.dataset?.pr;
+    const target = event.target, sub = ['all', 'earlier'].find(name => target?.classList?.contains(name === 'all' ? 'pl-all' : 'dk-earlier'));
+    const owner = sub ? target.closest?.('.pl-pr') : null;
+    const key = sub ? owner?.dataset?.pr && `${owner.dataset.pr}:${sub}` : target?.dataset?.pr;
     if (!key || target.isConnected === false) return;
     choices.set(key, target.open);
   };
@@ -246,8 +248,6 @@ export function mount(context) {
     if (!action) return;
     if (action === 'demo' || action === 'live') { demo = action === 'demo'; prs = null; error = ''; choices.clear(); paint(); void load(); }
     if (action === 'retry') { error = ''; prs = null; paint(); void load(); }
-    // "N earlier steps" opens the blocks that hold the steps that faded out of the stack.
-    if (action === 'all') { const all = event.target.closest('.pl-pr')?.querySelector('.pl-all'); if (all) { all.open = true; all.scrollIntoView?.({ block: 'nearest' }); } }
   };
   root.addEventListener('toggle', onToggle, true);
   root.addEventListener('click', onClick);

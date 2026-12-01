@@ -56,6 +56,7 @@
 /* A finished item: the header alone, calm. */
 :root[data-ui="deck"] .dk-strip { padding: 0 12px; display: flex; flex-direction: column; justify-content: flex-start; background: color-mix(in srgb, var(--ground) var(--dk-sink, 0%), color-mix(in srgb, var(--s1-solid) 94%, #fff)); border-color: color-mix(in srgb, var(--dk-edge) calc(100% - var(--dk-sink, 0%) * .6), transparent); transition: transform 360ms var(--dk-spring), border-color 200ms; }
 :root[data-ui="deck"] .dk-strip .dk-head { min-height: 26px; }
+:root[data-ui="deck"] :is(.dk-layer, .dk-earlier-list) .dk-note { display: none; }
 :root[data-ui="deck"] .dk-note { margin: -2px 0 6px 24px; font-size: 12px; line-height: 1.4; color: var(--ink2); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 :root[data-ui="deck"] .dk-detail { flex: 1 1 0; min-width: 0; margin-left: 10px; font-size: 12px; color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-ui="deck"] .dk-detail + :is(.dk-wait, .dk-range) { margin-left: 12px; }
@@ -65,7 +66,6 @@
 :root[data-ui="deck"] :is(.dk-wait, .dk-range) + .dk-time { margin-left: 12px; }
 /* The strips keep the colour of their phase on the mark (a failed one stays red); the words stay neutral and readable. */
 :root[data-ui="deck"] .dk-strip[data-phase] .dk-mark { color: var(--dk-c); }
-:root[data-ui="deck"] .dk-earlier { display: block; min-height: 28px; margin: 0 0 2px; padding: 0 0 4px 4px; border: 0; background: none; color: var(--ink2); font: 12px/1.4 var(--font); text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 :root[data-ui="deck"] .dk-steps small { font-size: 11.5px; color: var(--ink2); }
 /* A strip that opens shows a chevron, like "All steps and waits". */
 :root[data-ui="deck"] details.dk-strip > summary .dk-head::after { content: ''; flex: none; width: 6px; height: 6px; margin: 0 2px 2px 4px; border-right: 1.5px solid var(--ink2); border-bottom: 1.5px solid var(--ink2); transform: rotate(45deg); transition: transform 300ms var(--dk-spring); }
@@ -83,8 +83,6 @@
 :root[data-ui="deck"] .dk-card[data-state="fail"] .dk-meta { color: var(--ink2); }
 :root[data-ui="deck"] .dk-strip .dk-head h4 { font-weight: 500; font-size: 13px; color: var(--ink2); }
 :root[data-ui="deck"] .dk-strip .dk-time { color: var(--ink2); font-size: 12px; }
-:root[data-ui="deck"] .dk-strip[data-state="fail"] { border-color: color-mix(in srgb, var(--dk-red) 45%, transparent); }
-:root[data-ui="deck"] .dk-strip[data-state="fail"] h4 { color: var(--dk-red); }
 :root[data-ui="deck"] details.dk-strip > summary { cursor: pointer; min-height: 32px; border-radius: 6px; display: block; }
 :root[data-ui="deck"] details.dk-strip > summary:focus-visible { outline: 2px solid var(--focus, var(--primary)); outline-offset: 2px; }
 :root[data-ui="deck"] details.dk-strip:hover { border-color: var(--line3); }
@@ -141,6 +139,11 @@
 :root[data-ui="deck"] .deck-card-state + .dk-progress { margin-bottom: 4px; }
 
 @media (max-width: 699px) {
+  /* On a phone the wait moves from the strip header to its one-line note, so the step name keeps the width. */
+  :root[data-ui="deck"] :is(.dk-layer, .dk-earlier-list) .dk-wait { display: none; }
+  :root[data-ui="deck"] :is(.dk-layer, .dk-earlier-list) .dk-note { display: block; margin-bottom: 0; }
+  :root[data-ui="deck"] .dk-layer:has(.dk-note) { height: 44px; }
+  :root[data-ui="deck"] .dk-layer:has(.dk-note) > .dk-strip { height: 50px; }
   :root[data-ui="deck"] .dk-steps { grid-template-columns: minmax(0, 1fr); }
   :root[data-ui="deck"] :is(.dk-range, .dk-detail) { display: none; }
   /* The action bar sits under the scrolling drawer: leave its height below the last card so nothing ends up behind it. */
@@ -152,7 +155,7 @@
   :root[data-ui="deck"] .dk-layer[data-depth="3"] { margin-inline: 24px; }
   :root[data-ui="deck"] .dk-card { padding: 12px; }
   :root[data-ui="deck"] .dk-log { font-size: 12.5px; }
-  :root[data-ui="deck"] details.dk-strip > summary, :root[data-ui="deck"] .card-runs .dk-fold > summary, :root[data-ui="deck"] .dk-earlier { min-height: 44px; }
+  :root[data-ui="deck"] details.dk-strip > summary, :root[data-ui="deck"] .card-runs .dk-fold > summary, :root[data-ui="deck"] .dk-earlier > summary { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   :root[data-ui="deck"] :is(.dk-layer, .dk-strip) { transition: none; }
@@ -160,3 +163,13 @@
   :root[data-ui="deck"] .dk-strip-body { animation: none; }
   :root[data-ui="deck"] .dk-mark[data-state="running"] circle:last-child { animation: none; }
 }
+
+/* A finished run shows its cost on the header line; its tokens stay behind the chevron. */
+:root[data-ui="deck"] .dk-cost { flex: none; margin-left: auto; font: 11.5px/1.3 var(--dk-mono); font-variant-numeric: tabular-nums; color: var(--ink2); }
+:root[data-ui="deck"] .dk-cost + .dk-time { margin-left: 12px; }
+/* "N earlier steps" opens in place: the older steps as plain strips above the stack. */
+:root[data-ui="deck"] .dk-earlier > summary { list-style: none; display: flex; align-items: center; min-height: 28px; padding: 0 0 4px 4px; color: var(--ink2); font: 12px/1.4 var(--font); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+:root[data-ui="deck"] .dk-earlier > summary::-webkit-details-marker { display: none; }
+:root[data-ui="deck"] .dk-earlier > summary:focus-visible { outline: 2px solid var(--focus, var(--primary)); outline-offset: 2px; border-radius: 4px; }
+:root[data-ui="deck"] .dk-earlier-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; animation: dk-open 340ms var(--dk-glide); }
+:root[data-ui="deck"] .dk-earlier-list .dk-strip { height: auto; min-height: 32px; padding-top: 3px; padding-bottom: 3px; }

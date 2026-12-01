@@ -60,9 +60,9 @@ export function cardHTML({ state = 'running', phase = '', title, time = '', live
   return `<article class="dk-card" data-state="${e(state)}"${phaseAttr(phase)}${rest ? ' data-rest' : ''}${attrs} aria-label="${e(words)}"><header class="dk-head">${markHTML(state)}<h4>${e(title)}</h4>${timeHTML(time, live, liveLabel)}</header>${field ? fieldHTML({ phase, state, progress, live: rest ? false : state === 'running' }) : ''}${logHTML(stamp, log)}${meta ? `<p class="dk-meta">${meta}</p>` : ''}${body}</article>`;
 }
 /** The header strip of a finished item. With a `body` it opens to show it; without one it is plain. */
-export function stripHTML({ state = 'pass', phase = '', title, time = '', wait = '', range = '', link = '', detail = '', note = '', body = '', open = false, attrs = '' }) {
+export function stripHTML({ state = 'pass', phase = '', title, time = '', wait = '', range = '', link = '', detail = '', cost = '', note = '', body = '', open = false, attrs = '' }) {
   // `range` is the muted start-end clock of the item (hidden on a phone, where the header has no room for it).
-  const head = `${markHTML(state)}<h4>${e(title)}</h4>${link ? `<span class="dk-link">${link}</span>` : ''}${detail ? `<span class="dk-detail">${e(detail)}</span>` : ''}${wait ? `<span class="dk-wait">${e(wait)}</span>` : ''}${range ? `<span class="dk-range">${e(range)}</span>` : ''}${timeHTML(time)}`;
+  const head = `${markHTML(state)}<h4>${e(title)}</h4>${link ? `<span class="dk-link">${link}</span>` : ''}${detail ? `<span class="dk-detail">${e(detail)}</span>` : ''}${wait ? `<span class="dk-wait">${e(wait)}</span>` : ''}${range ? `<span class="dk-range">${e(range)}</span>` : ''}${cost ? `<span class="dk-cost">${e(cost)}</span>` : ''}${timeHTML(time)}`;
   // A `note` is one truncated line under the header, so the reason shows without opening the strip.
   const line = note ? `<p class="dk-note">${e(note)}</p>` : '';
   return body ? `<details class="dk-strip" data-state="${e(state)}"${phaseAttr(phase)}${open ? ' open' : ''}${attrs}><summary><span class="dk-head">${head}</span>${line}</summary><div class="dk-strip-body">${body}</div></details>`
@@ -121,13 +121,8 @@ function drawField(canvas, t, reduced) {
   const resting = state === 'running' && progress === null && !live;
   const empty = resting || state === 'queued' || state === 'pending' || state === 'unclear' || progress === 0;
   const edge = state === 'running' && progress === null ? ((t * 0.11) % 1.25) - 0.1 : progress ?? 1;
-  // A slim strip at rest or not started is a 1px neutral track, not a row of dots that reads as a divider or as progress.
-  if (slim && empty) {
-    context.globalAlpha = 0.2; context.fillStyle = '#fff';
-    context.fillRect(0, Math.floor(height / 2), width, 1);
-    context.globalAlpha = 1;
-    return true;
-  }
+  // A slim strip is only drawn while it moves (the board shows none at rest); nothing to paint for an empty one.
+  if (slim && empty) return true;
   context.fillStyle = colour;
   for (let c = 0; c < cols; c++) {
     const x = c / Math.max(1, cols - 1);

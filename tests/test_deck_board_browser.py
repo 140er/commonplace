@@ -337,7 +337,7 @@ FRAMES = """async frames => {
 }"""
 
 
-def test_only_the_first_building_strip_moves_and_the_others_hold_still(browser):
+def test_only_the_first_building_card_shows_a_strip_and_it_moves(browser):
     cards = [
         *CARDS,
         {
@@ -361,17 +361,17 @@ def test_only_the_first_building_strip_moves_and_the_others_hold_still(browser):
     try:
         open_board(page, cards=cards)
         before, after, live, widths = page.evaluate(FRAMES, 30)
-        assert live == ["true", "false", "false"], live
-        assert before[0] != after[0], "the live strip changes between frames"
-        assert before[1] == after[1] and before[2] == after[2], "the others do not move"
-        for resting, width in zip(after[1:], widths[1:]):
-            alphas = [int(v) for v in resting.split(",")[3::4]]
-            assert any(alphas), "a resting strip is drawn, not blank"
-            assert max(alphas) < 60, (
-                "a resting strip is faint: no bright band that reads as progress"
-            )
-            # It is a 1px neutral track (a single row of pixels), not a row of dots that reads as a divider.
-            rows = {index // width for index, alpha in enumerate(alphas) if alpha}
-            assert len(rows) == 1, rows
+        # One strip on the whole board, on the first Building card; the other Building cards show none (no stray rule).
+        assert live == ["true"] and len(widths) == 1, live
+        assert page.locator(".deck-board .card .dk-progress").count() == 1
+        assert page.locator('.card[data-card="3"] .dk-progress').count() == 1
+        assert (
+            page.locator(
+                '.card[data-card="6"] .dk-progress, .card[data-card="7"] .dk-progress'
+            ).count()
+            == 0
+        )
+        assert before[0] != after[0], "the strip changes between frames"
+        assert any(int(v) > 0 for v in after[0].split(",")[3::4]), "and it is drawn"
     finally:
         page.close()

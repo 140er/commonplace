@@ -228,12 +228,14 @@ def test_the_deck_leads_with_the_active_step_and_three_strips_behind_it(pw):
         assert "monospace" in fonts[0] and "monospace" not in fonts[1], fonts
         layers = boxes(page, ".pl-pr:first-of-type .dk-layer")
         assert (
-            len(layers) == 4
+            len(layers) == 3
             and layers[0]["width"]
             < layers[-1]["width"]
             < boxes(page, ".pl-pr:first-of-type .dk-card")[0]["width"]
         )
-        assert page.locator(".pl-pr:first-of-type .dk-layer[data-fade]").count() == 1
+        # The step older than the nearest three is not faded away: it waits in the "earlier steps" fold.
+        assert page.locator(".pl-pr:first-of-type .dk-layer[data-fade]").count() == 0
+        assert page.locator(".pl-pr:first-of-type .dk-earlier").count() == 1
         # Folded blocks stay reachable.
         assert page.locator(".pl-pr:first-of-type .pl-all").get_attribute("open") is None
         shot(page, "deck-1280")
@@ -392,31 +394,40 @@ def test_a_pull_request_waiting_on_its_next_step_shows_that_step_as_the_front_ca
         browser.close()
 
 
-def test_the_earlier_steps_cue_opens_the_blocks_that_hold_them(pw):
+def test_the_earlier_steps_open_in_place_and_stay_open(pw):
     browser, page = browser_page(pw, 1280)
     try:
         mount(page, FIXTURE)
-        cue = page.locator(".pl-pr:first-of-type .dk-earlier")
-        assert cue.inner_text() == "1 earlier step"
+        fold = page.locator(".pl-pr:first-of-type .dk-earlier")
+        assert fold.locator("summary").inner_text() == "1 earlier step"
+        assert fold.get_attribute("open") is None
+        assert page.locator(".pl-pr:first-of-type .dk-earlier-list .dk-strip").first.is_hidden()
+        fold.locator("summary").click()
+        assert fold.get_attribute("open") is not None
+        strip = page.locator(".pl-pr:first-of-type .dk-earlier-list .dk-strip").first
+        assert strip.is_visible() and strip.get_attribute("data-step") == "card"
+        # The block grid stays folded under "All steps and waits".
         assert page.locator(".pl-pr:first-of-type .pl-all").get_attribute("open") is None
-        cue.click()
-        assert page.locator(".pl-pr:first-of-type .pl-all").get_attribute("open") is not None
     finally:
         browser.close()
 
 
-def test_a_phone_keeps_the_wait_on_a_strip_and_hides_only_the_clock_range(pw):
+def test_a_phone_puts_the_wait_on_the_strip_note_so_the_step_name_keeps_the_width(pw):
     browser, page = browser_page(pw, 390, 844)
     try:
         mount(page, FIXTURE)
         shown = page.evaluate(
             """() => ({
-              wait: [...document.querySelectorAll('.pl-pr:first-of-type .dk-strip .dk-wait')].map(el => getComputedStyle(el).display),
-              range: [...document.querySelectorAll('.pl-pr:first-of-type .dk-strip .dk-range')].map(el => getComputedStyle(el).display),
+              wait: [...document.querySelectorAll('.pl-pr:first-of-type .dk-layer .dk-wait')].map(el => getComputedStyle(el).display),
+              note: [...document.querySelectorAll('.pl-pr:first-of-type .dk-layer .dk-note')].map(el => getComputedStyle(el).display),
+              range: [...document.querySelectorAll('.pl-pr:first-of-type .dk-layer .dk-range')].map(el => getComputedStyle(el).display),
+              clipped: [...document.querySelectorAll('.pl-pr:first-of-type .dk-layer[data-depth="1"] h4')].map(el => el.scrollWidth > el.clientWidth),
             })"""
         )
-        assert shown["wait"] and "none" not in shown["wait"], shown
+        assert shown["wait"] and set(shown["wait"]) == {"none"}, shown
+        assert shown["note"] and set(shown["note"]) == {"block"}, shown
         assert shown["range"] and set(shown["range"]) == {"none"}, shown
+        assert not any(shown["clipped"]), shown  # the nearest strip's name is not cut off
         assert page.evaluate("document.documentElement.scrollWidth") == 390
     finally:
         browser.close()
