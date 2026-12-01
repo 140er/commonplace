@@ -32,7 +32,7 @@
 :root[data-ui="deck"] .dk-head { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; list-style: none; }
 :root[data-ui="deck"] details.dk-strip > summary { list-style: none; }
 :root[data-ui="deck"] details.dk-strip > summary::-webkit-details-marker { display: none; }
-:root[data-ui="deck"] .dk-head h4 { margin: 0; flex: 1 1 auto; min-width: 0; font: 600 13.5px/1.3 var(--font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-ui="deck"] .dk-head h4 { margin: 0; flex: 0 1 auto; min-width: 0; font: 600 13.5px/1.3 var(--font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-ui="deck"] .dk-time { flex: none; margin-left: auto; font: 12.5px/1.3 var(--dk-mono); font-variant-numeric: tabular-nums; color: var(--ink2); }
 :root[data-ui="deck"] .dk-card[data-state="fail"] .dk-time, :root[data-ui="deck"] .dk-card[data-state="fail"] h4 { color: var(--dk-red); }
 :root[data-ui="deck"] .dk-mark { width: 16px; height: 16px; flex: none; color: var(--ink3); }
@@ -57,6 +57,9 @@
 :root[data-ui="deck"] .dk-strip { padding: 0 12px; display: flex; flex-direction: column; justify-content: flex-start; background: color-mix(in srgb, var(--ground) var(--dk-sink, 0%), color-mix(in srgb, var(--s1-solid) 94%, #fff)); border-color: color-mix(in srgb, var(--dk-edge) calc(100% - var(--dk-sink, 0%) * .6), transparent); transition: transform 360ms var(--dk-spring), border-color 200ms; }
 :root[data-ui="deck"] .dk-strip .dk-head { min-height: 26px; }
 :root[data-ui="deck"] .dk-note { margin: -2px 0 6px 24px; font-size: 12px; line-height: 1.4; color: var(--ink2); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+:root[data-ui="deck"] .dk-detail { flex: 1 1 0; min-width: 0; margin-left: 10px; font-size: 12px; color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-ui="deck"] .dk-detail + .dk-range { margin-left: 12px; }
+:root[data-ui="deck"] .pl-pr[data-state="failed"] > summary .pl-pill { color: var(--dk-red); background: color-mix(in srgb, var(--dk-red) 14%, var(--s2)); }
 :root[data-ui="deck"] .dk-range { flex: none; margin-left: auto; font: 11.5px/1.3 var(--dk-mono); font-variant-numeric: tabular-nums; color: var(--ink2); }
 :root[data-ui="deck"] .dk-range + .dk-time { margin-left: 12px; }
 /* A strip that opens shows a chevron, like "All steps and waits". */
@@ -128,7 +131,7 @@
 
 @media (max-width: 699px) {
   :root[data-ui="deck"] .dk-steps { grid-template-columns: minmax(0, 1fr); }
-  :root[data-ui="deck"] .dk-range { display: none; }
+  :root[data-ui="deck"] :is(.dk-range, .dk-detail) { display: none; }
   :root[data-ui="deck"] .dk-range + .dk-time { margin-left: auto; }
   /* The action bar sits under the scrolling drawer: leave its height below the last card so nothing ends up behind it. */
   :root[data-ui="deck"] .deck-card-drawer .ctx-body { padding-bottom: 108px; }

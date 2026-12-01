@@ -58,7 +58,6 @@ export function connectorHTML(next, pr) {
   return `<span class="pl-wire" data-wait="${wait.seconds}"${wait.ongoing ? ' data-ongoing="true"' : ''}${longest ? ' data-longest="true"' : ''} title="${e(words + queued)}" role="img" aria-label="${e(words + queued)}"><span class="pl-wait">${duration(wait.seconds)}</span></span>`;
 }
 
-
 // ── The deck: the same steps as a stack of cards ──
 // Each step belongs to a phase of the colour map: building (blue), review (violet), checks (pink), merge (gold), deploy (green).
 const STEP_PHASE = { card: 'blue', builder: 'blue', pr_opened: 'violet', gate: 'violet', check: 'pink', merge: 'gold', deploy_snapshot: 'green', deploy_rollback_image: 'green', deploy_smoke: 'green', deploy_health: 'green', backup_proof: 'green' };
@@ -71,6 +70,7 @@ export function stepLog(step, pr) {
   if (step.detail) return step.detail;
   if (state === 'running') return `${step.label} is running`;
   if (state === 'queued') return 'Queued, waiting to start';
+  if (state === 'pending') return `Not started yet: ${step.label} is next`;
   if (state === 'pass') {
     const next = pr.steps[pr.steps.indexOf(step) + 1];
     return next?.wait?.ongoing ? `Waiting ${duration(next.wait.seconds)} for ${next.label}` : `${step.label} passed${took ? ` in ${took}` : ''}`;
@@ -89,7 +89,10 @@ function stepMeta(step, pr) {
 // The steps that happened, in flow order; a step that was skipped or never started is not a card.
 const happened = pr => pr.steps.filter(step => step.present && step.state !== 'skipped');
 const rangeOf = step => { const from = clock(step.start), to = clock(step.end); return from && to && from !== to ? `${from}–${to}` : from; };
-const stripOf = step => stripHTML({ state: stepState(step), phase: stepPhase(step), title: step.label, time: duration(step.duration), range: rangeOf(step), link: linkHTML(step), attrs: ` data-step="${e(step.step)}"` });
+// A strip carries what the old block showed: how long the step waited before it, when it ran, the link and its one-line detail.
+// (The strips overlap, so a second line would be hidden: everything sits on the header line, and a phone leaves it for the blocks.)
+const waitOf = step => step.wait && !step.wait.overlap && step.wait.seconds >= 5 ? `waited ${duration(step.wait.seconds)}` : '';
+const stripOf = step => stripHTML({ state: stepState(step), phase: stepPhase(step), title: step.label, time: duration(step.duration), range: [waitOf(step), rangeOf(step)].filter(Boolean).join(' · '), detail: step.detail || '', link: linkHTML(step), attrs: ` data-step="${e(step.step)}"` });
 const summaryOf = (pr, steps) => {
   const lead = pr.lead || {};
   return summaryHTML({ title: PR_WORDS[pr.state] || 'Done', total: duration(lead.seconds), steps: steps.map(step => ({ title: step.label, time: duration(step.duration), state: stepState(step), href: /^https:\/\//i.test(step.ref || '') ? step.ref : '' })),
@@ -106,13 +109,16 @@ export function deckHTML(pr, { moving = true } = {}) {
   const label = `Steps of pull request ${pr.pr}`, key = `${pr.repo}#${pr.pr}`;
   // A deployed pull request is its summary card alone: the steps it lists are not repeated as strips behind it.
   if (pr.state === 'done') return stackHTML({ strips: [], front: summaryOf(pr, steps), label, key });
-  const active = steps.find(step => step.step === pr.current_step) || steps.findLast(step => step.state === 'fail') || steps.at(-1);
-  const before = steps.slice(0, steps.indexOf(active));
+  // The step the pull request is on is the front card even when it has no event yet (waiting on the merge or the deploy go):
+  // it shows as "Not started" in front, with the finished steps behind it.
+  const current = pr.steps.find(step => step.step === pr.current_step);
+  const active = current && current.state !== 'skipped' ? current : steps.findLast(step => step.state === 'fail') || steps.at(-1);
+  const before = steps.filter(step => pr.steps.indexOf(step) < pr.steps.indexOf(active));
   const state = stepState(active), running = state === 'running';
   // The field fills only for what is done: a running step travels, a queued or not yet started one stays empty.
   const progress = running ? null : state === 'pass' || state === 'fail' ? 1 : 0;
   const front = cardHTML({
-    state, phase: stepPhase(active), title: active.label, time: duration(active.duration), live: running ? active.duration ?? 0 : null, liveLabel: 'so far', rest: running && !moving,
+    state, phase: stepPhase(active), title: active.label, time: state === 'fail' ? ['Failed', duration(active.duration)].filter(Boolean).join(' · ') : duration(active.duration), live: running ? active.duration ?? 0 : null, liveLabel: 'so far', rest: running && !moving,
     stamp: clock(active.end || active.start || active.queued_at || active.last_at), log: stepLog(active, pr),
     progress, meta: stepMeta(active, pr), body: nextHTML(active, pr), attrs: ` data-step="${e(active.step)}"`,
   });

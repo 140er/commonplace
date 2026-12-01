@@ -108,7 +108,10 @@ def test_only_a_started_run_lights_its_field_and_pulses_its_mark(pw, motion):
             row = rows[waiting]
             assert row["size"] > 0
             assert row["lit"] == 0, row  # an empty field: nothing is lit, so it cannot read as done
-            assert row["markState"] == "queued" and row["pulse"] == "none", row
+            assert (
+                row["markState"] == ("unclear" if waiting == "job_u" else "queued")
+                and row["pulse"] == "none"
+            ), row
             assert row["live"] == "false", row
         running = rows["job_r"]
         # Moving, the band lights dots; under reduced motion the field rests as an even row of faint dots, with no band.

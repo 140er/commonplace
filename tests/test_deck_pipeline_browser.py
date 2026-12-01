@@ -302,7 +302,7 @@ CONTRAST = """() => {
   const ratio = (a, b) => { const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
   return [...document.querySelectorAll('.dk-layer .dk-strip')].flatMap(strip => {
     const layer = strip.closest('.dk-layer'), back = pixel(getComputedStyle(strip).backgroundColor);
-    return [...strip.querySelectorAll('h4, .dk-time, .dk-range, .dk-note')].map(el => ({ depth: layer.dataset.depth, text: el.textContent.trim(), ratio: ratio(pixel(getComputedStyle(el).color), back), opacity: Number(getComputedStyle(layer).opacity) }));
+    return [...strip.querySelectorAll('h4, .dk-time, .dk-range, .dk-note, .dk-detail')].map(el => ({ depth: layer.dataset.depth, text: el.textContent.trim(), ratio: ratio(pixel(getComputedStyle(el).color), back), opacity: Number(getComputedStyle(layer).opacity) }));
   });
 }"""
 
@@ -323,27 +323,29 @@ def test_stacked_strips_keep_their_words_readable_at_every_depth(pw):
 
 
 def test_a_finished_step_slides_into_the_stack_unless_motion_is_reduced(pw):
-    for motion, expected in (("no-preference", True), ("reduce", False)):
+    front = ".pl-pr[data-pr='example/app#102'] .dk-front .dk-card"
+    for motion, expected in (("no-preference", ["check"]), ("reduce", [])):
         browser, page = browser_page(pw, 1280, reduced_motion=motion)
         try:
             mount(page, FIXTURE)
-            slid = page.evaluate(
-                """async () => {
+            # Record what the page animates (no timing involved), then change the data and read again.
+            page.evaluate(
+                """() => {
+                  window.slid = [];
+                  const animate = Element.prototype.animate;
+                  Element.prototype.animate = function (...args) { window.slid.push(this.dataset.step); return animate.apply(this, args); };
                   const next = JSON.parse(JSON.stringify(window.answer));
                   const row = next.prs.find(item => item.pr === 102), step = name => row.steps.find(item => item.step === name);
                   Object.assign(step('check'), { state: 'pass', running: false, end: '2026-11-15T11:50:00.000Z' });
                   Object.assign(step('merge'), { present: true, state: 'running', running: true, start: '2026-11-15T11:50:05.000Z', duration: 3 });
                   row.current_step = 'merge';
                   window.answer = next;
-                  await window.ui.show('#/pipeline');
-                  await new Promise(done => setTimeout(done, 50));
-                  const strip = document.querySelector('.pl-pr[data-pr="example/app#102"] .dk-layer[data-depth="1"] .dk-strip[data-step="check"]');
-                  return { front: document.querySelector('.pl-pr[data-pr="example/app#102"] .dk-front .dk-card').dataset.step,
-                    animations: strip ? strip.getAnimations().length : -1 };
+                  window.ui.show('#/pipeline');
                 }"""
             )
-            assert slid["front"] == "merge", slid
-            assert (slid["animations"] > 0) == expected, (motion, slid)
+            # The redraw and the slide happen in one step, so the new front card is the condition to wait for.
+            page.wait_for_function(f"document.querySelector(\"{front}\")?.dataset.step === 'merge'")
+            assert page.evaluate("window.slid") == expected, motion
         finally:
             browser.close()
 
@@ -358,5 +360,33 @@ def test_the_pipeline_header_keeps_a_two_by_two_grid_on_the_phone(pw):
         assert len(tops) == 4 and tops[0] == tops[1] and tops[2] == tops[3] and tops[2] > tops[0], (
             tops
         )
+    finally:
+        browser.close()
+
+
+def test_a_pull_request_waiting_on_its_next_step_shows_that_step_as_the_front_card(pw):
+    answer = json.loads(json.dumps(FIXTURE))
+    row = next(item for item in answer["prs"] if item["pr"] == 102)
+    row["current_step"] = "merge"
+    check = next(step for step in row["steps"] if step["step"] == "check")
+    check.update(state="pass", running=False, end="2026-11-15T11:50:00.000Z")
+    merge = next(step for step in row["steps"] if step["step"] == "merge")
+    merge.update(
+        present=False, state="pending", wait={"seconds": 600, "ongoing": True, "overlap": False}
+    )
+    browser, page = browser_page(pw, 390, 844)
+    try:
+        mount(page, answer)
+        card = page.locator(".pl-pr:first-of-type .dk-front .dk-card")
+        assert (
+            card.get_attribute("data-step") == "merge"
+            and card.get_attribute("data-state") == "pending"
+        )
+        assert "Not started yet" in card.locator(".dk-log").inner_text()
+        assert (
+            page.locator(".pl-pr:first-of-type .dk-layer .dk-strip[data-step='check']").count() == 1
+        )
+        assert page.evaluate("document.documentElement.scrollWidth") == 390
+        shot(page, "deck-waiting-390")
     finally:
         browser.close()

@@ -180,8 +180,8 @@ function runHTML(job) {
 }
 
 // One quiet line: where it ran and the thread it started. The age is said once, in the header or the "Ended" line.
-const metaLine = ({ machine }, job) => {
-  const thread = job.thread_id ? ` · <code class="run-thread-id" title="Agent thread">${e(job.thread_id)}</code>` : "";
+const metaLine = ({ machine }, job, withThread = true) => {
+  const thread = withThread && job.thread_id ? ` · <code class="run-thread-id" title="Agent thread">${e(job.thread_id)}</code>` : "";
   const text = `${machine}${thread}`.replace(/^ · /, "");
   return text ? `<p class="run-line">${text}</p>` : "";
 };
@@ -215,10 +215,12 @@ function liveRunHTML(job) {
   const body = `${metaLine(parts, job)}${reason}${runLedgerHTML(job, true)}${cancel}${resolve}`;
   // Only a started run is "running": it pulses its mark and sweeps its field. A start that waits (queued, picked up, starting)
   // shows the clock mark and an empty field; an unclear one shows a neutral, empty field and says so.
+  // Every live time keeps counting on the 1 s clock ("waiting 14s" next to a stuck start must not stand still); only a started run's field moves.
+  const unclear = job.state === "uncertain", label = running ? "" : unclear ? "not clear for" : "waiting";
   const card = cardHTML({
-    state: running ? "running" : "queued", phase: job.state === "uncertain" ? "" : LIVE_PHASES[job.state] || "gold", title: LIVE_TITLES[job.state] || words,
-    time: sofar == null ? "" : running ? duration(sofar) : job.state === "uncertain" ? ago(job.updated_at) : `waiting ${duration(sofar)}`, live: running && sofar != null ? sofar : null,
-    stamp: clock(job.run?.started_at || job.updated_at), log: running ? (job.machine_label ? `Running on ${job.machine_label}` : "Running") : words, progress: running ? null : 0, body,
+    state: running ? "running" : unclear ? "unclear" : "queued", phase: unclear ? "" : LIVE_PHASES[job.state] || "gold", title: LIVE_TITLES[job.state] || words,
+    time: sofar == null ? "" : duration(sofar), live: sofar, liveLabel: label,
+    stamp: clock(job.run?.started_at || job.updated_at), log: running ? "Running" : words, progress: running ? null : 0, body,
     label: `${LIVE_TITLES[job.state] || words}: ${words}`,
   });
   return `<li data-run="${e(job.job)}" data-state="${e(job.state)}">${card}</li>`;
@@ -232,8 +234,9 @@ const noteOf = (job) => unreported(job) ? "Started, and nothing more was reporte
 const finishedTitle = (job) => unreported(job) ? "No end reported" : titleOf(job);
 
 function finishedRunHTML(job, depth) {
-  const parts = runParts(job), note = endOf(job) === "pass" ? "" : noteOf(job);
-  const body = `${metaLine(parts, job)}${note ? "" : parts.reason}${runLedgerHTML(job, true)}`;
+  // The strip's one line under its header: why it went badly, else the thread it ran in. Tokens and cost stay behind the chevron.
+  const parts = runParts(job), why = endOf(job) === "pass" ? "" : noteOf(job), note = why || (job.thread_id ? `Thread ${job.thread_id}` : "");
+  const body = `${metaLine(parts, job, !note)}${why ? "" : parts.reason}${runLedgerHTML(job, true)}`;
   const strip = stripHTML({ state: endOf(job), phase: "", title: finishedTitle(job), time: unreported(job) ? ago(job.run?.started_at || job.updated_at) : headTime(job), note, body });
   return `<li data-run="${e(job.job)}" data-state="${e(job.state)}" data-depth="${depth}">${strip}</li>`;
 }

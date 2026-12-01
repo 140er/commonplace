@@ -32,6 +32,7 @@ const marks = {
   running: '<circle cx="8" cy="8" r="2" fill="currentColor" stroke="none"/>',
   queued: '<path d="M8 4.5V8l2.5 1.5"/>',
   skipped: '<path d="M5 8h6"/>',
+  unclear: '<path d="M6.3 6.4a1.7 1.7 0 1 1 2.5 1.5c-.6.4-.8.8-.8 1.4"/><circle cx="8" cy="11.3" r=".7" fill="currentColor" stroke="none"/>',
   pending: '',
 };
 /** The round status icon; `cls` is the class the screen styles it with (a running mark pulses its centre). */
@@ -59,9 +60,9 @@ export function cardHTML({ state = 'running', phase = '', title, time = '', live
   return `<article class="dk-card" data-state="${e(state)}"${phaseAttr(phase)}${rest ? ' data-rest' : ''}${attrs} aria-label="${e(words)}"><header class="dk-head">${markHTML(state)}<h4>${e(title)}</h4>${timeHTML(time, live, liveLabel)}</header>${field ? fieldHTML({ phase, state, progress, live: rest ? false : state === 'running' }) : ''}${logHTML(stamp, log)}${meta ? `<p class="dk-meta">${meta}</p>` : ''}${body}</article>`;
 }
 /** The header strip of a finished item. With a `body` it opens to show it; without one it is plain. */
-export function stripHTML({ state = 'pass', phase = '', title, time = '', range = '', link = '', note = '', body = '', attrs = '' }) {
+export function stripHTML({ state = 'pass', phase = '', title, time = '', range = '', link = '', detail = '', note = '', body = '', attrs = '' }) {
   // `range` is the muted start-end clock of the item (hidden on a phone, where the header has no room for it).
-  const head = `${markHTML(state)}<h4>${e(title)}</h4>${link ? `<span class="dk-link">${link}</span>` : ''}${range ? `<span class="dk-range">${e(range)}</span>` : ''}${timeHTML(time)}`;
+  const head = `${markHTML(state)}<h4>${e(title)}</h4>${link ? `<span class="dk-link">${link}</span>` : ''}${detail ? `<span class="dk-detail">${e(detail)}</span>` : ''}${range ? `<span class="dk-range">${e(range)}</span>` : ''}${timeHTML(time)}`;
   // A `note` is one truncated line under the header, so the reason shows without opening the strip.
   const line = note ? `<p class="dk-note">${e(note)}</p>` : '';
   return body ? `<details class="dk-strip" data-state="${e(state)}"${phaseAttr(phase)}${attrs}><summary><span class="dk-head">${head}</span>${line}</summary><div class="dk-strip-body">${body}</div></details>`
@@ -118,7 +119,7 @@ function drawField(canvas, t, reduced) {
   // Only a live field has a band that travels. A running field at rest, and one that has not started (queued, pending, or a
   // stated progress of 0), is an even row of faint dots: no band, because no progress is known.
   const resting = state === 'running' && progress === null && !live;
-  const empty = resting || state === 'queued' || state === 'pending' || progress === 0;
+  const empty = resting || state === 'queued' || state === 'pending' || state === 'unclear' || progress === 0;
   const edge = state === 'running' && progress === null ? ((t * 0.11) % 1.25) - 0.1 : progress ?? 1;
   context.fillStyle = colour;
   for (let c = 0; c < cols; c++) {
@@ -201,7 +202,7 @@ export function settleFronts(root, before) {
   let moved = 0;
   for (const stack of root.querySelectorAll('.dk-stack[data-key]')) {
     const was = before.get(stack.dataset.key);
-    const strip = was && stack.querySelector(`.dk-layer[data-depth="1"] .dk-strip[data-step="${was.step}"]`);
+    const strip = was && [...stack.querySelectorAll('.dk-layer[data-depth="1"] .dk-strip')].find(item => item.dataset.step === was.step);
     if (!strip || typeof strip.animate !== 'function' || stack.querySelector('.dk-front .dk-card')?.dataset.step === was.step) continue;
     const now = strip.getBoundingClientRect();
     if (!now.width) continue;
