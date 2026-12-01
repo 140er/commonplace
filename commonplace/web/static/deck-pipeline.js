@@ -1,43 +1,24 @@
-// The Pipeline view (#/pipeline): how each pull request was built and shipped, as connected blocks.
+// The Pipeline view (#/pipeline): how each pull request was built and shipped, as a deck of cards.
 // Read-only. The server computes every number (GET /api/pipeline/prs); this file only draws them:
-// one block per step with its state, times (Amsterdam time), duration and links, and between blocks
-// the time spent waiting. The look is inspired by the block-and-connector canvas of
+// the active step as a large card with earlier steps stacked behind it (deck-cards.js), and under
+// "All steps and waits" one block per step with its state, times (Amsterdam time), duration and links,
+// and between blocks the time spent waiting. The look is inspired by the block-and-connector canvas of
 // github.com/AdamJBurns/workflows (MIT); no code or markup is taken from it.
 import { escape as e } from './api.js';
 import { artHTML } from './deck-art.js';
+import { ZONE, clock, duration, markHTML, cardHTML, stripHTML, stackHTML, summaryHTML, startFields } from './deck-cards.js';
 
 export const TITLE = 'Pipeline';
-export const ZONE = 'Europe/Amsterdam';
+export { ZONE, clock, duration };
 export const STATE_WORDS = { pending: 'Not started', queued: 'Queued', running: 'Running', pass: 'Passed', fail: 'Failed', skipped: 'Skipped' };
 export const PR_WORDS = { running: 'In progress', done: 'Deployed', failed: 'Stopped' };
 const LINK_WORDS = { gate: 'Gate verdict', check: 'Check log', pr_opened: 'Pull request', merge: 'Pull request', card: 'Card' };
-const marks = {
-  pass: '<path d="m4.5 8.5 2.5 2.5 4.5-5.5"/>',
-  fail: '<path d="m5 5 6 6m0-6-6 6"/>',
-  running: '<circle cx="8" cy="8" r="2" fill="currentColor" stroke="none"/>',
-  queued: '<path d="M8 4.5V8l2.5 1.5"/>',
-  skipped: '<path d="M5 8h6"/>',
-  pending: '',
-};
-const mark = state => `<svg class="pl-mark" data-state="${state}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6.5"${state === 'pending' ? ' stroke-dasharray="2 2.4"' : ''}/>${marks[state] ?? ''}</svg>`;
+const mark = state => markHTML(state, 'pl-mark');
 
 // ── Formatting: Amsterdam time, durations like "3m 12s" and "1h 04m" ──
-const clockFormat = new Intl.DateTimeFormat('en-GB', { timeZone: ZONE, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
 const dayFormat = new Intl.DateTimeFormat('en-GB', { timeZone: ZONE, weekday: 'short', day: 'numeric', month: 'short' });
 const moment = iso => { const t = Date.parse(iso); return Number.isFinite(t) ? new Date(t) : null; };
-/** HH:MM:SS in Amsterdam time ('' when the value is not a time). */
-export const clock = iso => { const t = moment(iso); return t ? clockFormat.format(t) : ''; };
-const stamp = iso => { const t = moment(iso); return t ? `${dayFormat.format(t)} ${clockFormat.format(t)}` : ''; };
-const two = n => String(n).padStart(2, '0');
-/** 45s, 3m 12s, 1h 04m, 1d 02h. Not a number gives ''. */
-export function duration(seconds) {
-  if (!Number.isFinite(seconds) || seconds < 0) return '';
-  const s = Math.floor(seconds);
-  if (s < 60) return `${s}s`;
-  if (s < 3600) return `${Math.floor(s / 60)}m ${two(s % 60)}s`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h ${two(Math.floor(s % 3600 / 60))}m`;
-  return `${Math.floor(s / 86400)}d ${two(Math.floor(s % 86400 / 3600))}h`;
-}
+const stamp = iso => { const t = moment(iso); return t ? `${dayFormat.format(t)} ${clock(iso)}` : ''; };
 const stepLabel = (pr, name) => pr.steps.find(step => step.step === name)?.label || name;
 const timeHTML = iso => iso ? `<time datetime="${e(iso)}" title="${e(stamp(iso))} (Amsterdam time)">${clock(iso)}</time>` : '';
 
@@ -77,6 +58,54 @@ export function connectorHTML(next, pr) {
   return `<span class="pl-wire" data-wait="${wait.seconds}"${wait.ongoing ? ' data-ongoing="true"' : ''}${longest ? ' data-longest="true"' : ''} title="${e(words + queued)}" role="img" aria-label="${e(words + queued)}"><span class="pl-wait">${duration(wait.seconds)}</span></span>`;
 }
 
+
+// ── The deck: the same steps as a stack of cards ──
+// Each step belongs to a phase of the colour map: building (blue), review (violet), checks (pink), merge (gold), deploy (green).
+const STEP_PHASE = { card: 'blue', builder: 'blue', pr_opened: 'violet', gate: 'violet', check: 'pink', merge: 'gold', deploy_snapshot: 'green', deploy_rollback_image: 'green', deploy_smoke: 'green', deploy_health: 'green', backup_proof: 'green' };
+const stepPhase = step => STEP_PHASE[step.step] || 'blue';
+const stepState = step => step.present ? step.state : 'pending';
+/** The one log line of a step: its recorded detail, else a plain sentence. A failed step always says why it failed. */
+export function stepLog(step, pr) {
+  const state = stepState(step), took = duration(step.duration);
+  if (state === 'fail') return step.detail || `${step.label} failed${took ? ` after ${took}` : ''}`;
+  if (step.detail) return step.detail;
+  if (state === 'running') return `${step.label} is running`;
+  if (state === 'queued') return 'Queued, waiting to start';
+  if (state === 'pass') {
+    const next = pr.steps[pr.steps.indexOf(step) + 1];
+    return next?.wait?.ongoing ? `Waiting ${duration(next.wait.seconds)} for ${next.label}` : `${step.label} passed${took ? ` in ${took}` : ''}`;
+  }
+  return STATE_WORDS[state] || '';
+}
+// The steps that happened, in flow order; a step that was skipped or never started is not a card.
+const happened = pr => pr.steps.filter(step => step.present && step.state !== 'skipped');
+const stripOf = step => stripHTML({ state: stepState(step), phase: stepPhase(step), title: step.label, time: duration(step.duration), attrs: ` data-step="${e(step.step)}"` });
+const summaryOf = (pr, steps) => {
+  const lead = pr.lead || {};
+  return summaryHTML({ title: PR_WORDS[pr.state] || 'Done', total: duration(lead.seconds), steps: steps.map(step => ({ title: step.label, time: duration(step.duration), state: stepState(step), href: /^https:\/\//i.test(step.ref || '') ? step.ref : '' })),
+    stamp: clock(pr.updated_at), log: lead.seconds == null ? '' : `Ready in ${duration(lead.seconds)}`, attrs: ' data-pl-summary' });
+};
+/**
+ * The deck of one pull request: the active (or last) step as a large card, the steps before it as strips stacked behind
+ * it (the nearest three show, older ones fade), and for a deployed pull request a summary card in front instead. A failed
+ * step turns its own card red and says why in the log line.
+ */
+export function deckHTML(pr) {
+  const steps = happened(pr);
+  if (!steps.length) return '';
+  const label = `Steps of pull request ${pr.pr}`;
+  if (pr.state === 'done') return stackHTML({ strips: steps.map(stripOf), front: summaryOf(pr, steps), label });
+  const active = steps.find(step => step.step === pr.current_step) || steps.findLast(step => step.state === 'fail') || steps.at(-1);
+  const before = steps.slice(0, steps.indexOf(active));
+  const state = stepState(active), running = state === 'running';
+  const front = cardHTML({
+    state, phase: stepPhase(active), title: active.label, time: duration(active.duration), live: running ? active.duration ?? 0 : null,
+    stamp: clock(active.end || active.start || active.queued_at || active.last_at), log: stepLog(active, pr),
+    progress: running ? null : state === 'fail' ? 1 : steps.length / pr.steps.length, attrs: ` data-step="${e(active.step)}"`,
+  });
+  return stackHTML({ strips: before.map(stripOf), front, label });
+}
+
 // ── One pull request ──
 const stat = (name, value, note = '', title = '') => `<span class="pl-stat" data-stat="${name}"${title ? ` title="${e(title)}"` : ''}><small>${{ lead: 'Lead time', slowest: 'Slowest step', wait: 'Longest wait', now: 'Now' }[name]}</small><b>${value}</b>${note ? `<i>${e(note)}</i>` : ''}</span>`;
 // The review comments of a PR, from GET /api/pr-review/prs (only PRs whose card the person can
@@ -94,7 +123,7 @@ export function reviewChip(review) {
 }
 const reviewLink = review => Number.isInteger(review?.card) && review.card > 0 ? `<a href="#/card/${review.card}" data-pl-review-card>Review comments on card #${review.card}</a>` : '';
 
-export function prHTML(pr, { open = true, review = null } = {}) {
+export function prHTML(pr, { open = true, review = null, all = false } = {}) {
   const lead = pr.lead || {}, slow = pr.slowest, wait = pr.longest_wait;
   const leadNote = lead.in_progress ? 'so far' : pr.state === 'failed' ? 'until it stopped' : lead.basis === 'first_event' ? 'from the first step' : '';
   const stats = [
@@ -105,7 +134,7 @@ export function prHTML(pr, { open = true, review = null } = {}) {
   ].join('');
   const flow = pr.steps.map((step, index) => `<li class="pl-cell" data-step="${e(step.step)}" data-state="${step.present ? step.state : 'pending'}"${pr.slowest?.step === step.step ? ' data-slowest="true"' : ''}>${blockHTML(step, pr)}${index < pr.steps.length - 1 ? connectorHTML(pr.steps[index + 1], pr) : ''}</li>`).join('');
   const url = `https://github.com/${pr.repo}/pull/${pr.pr}`;
-  return `<details class="pl-pr" data-pr="${e(pr.repo)}#${pr.pr}" data-state="${pr.state}"${open ? ' open' : ''}><summary><span class="pl-title"><b>#${pr.pr}</b> ${e(pr.title || 'Pull request')}</span><span class="pl-pill" data-state="${pr.state}">${PR_WORDS[pr.state] || ''}</span>${reviewChip(review)}<span class="pl-stats">${stats}</span></summary><p class="pl-meta"><a href="${e(url)}" target="_blank" rel="noopener noreferrer">Pull request #${pr.pr}</a><span>${e(pr.repo)}</span>${reviewChip(review) ? reviewLink(review) : ''}</p><ol class="pl-flow" aria-label="Steps of pull request ${pr.pr}">${flow}</ol></details>`;
+  return `<details class="pl-pr" data-pr="${e(pr.repo)}#${pr.pr}" data-state="${pr.state}"${open ? ' open' : ''}><summary><span class="pl-title"><b>#${pr.pr}</b> ${e(pr.title || 'Pull request')}</span><span class="pl-pill" data-state="${pr.state}">${PR_WORDS[pr.state] || ''}</span>${reviewChip(review)}<span class="pl-stats">${stats}</span></summary><p class="pl-meta"><a href="${e(url)}" target="_blank" rel="noopener noreferrer">Pull request #${pr.pr}</a><span>${e(pr.repo)}</span>${reviewChip(review) ? reviewLink(review) : ''}</p><div class="pl-deck" data-pl-deck>${deckHTML(pr)}</div><details class="pl-all"${all ? ' open' : ''}><summary>All steps and waits</summary><ol class="pl-flow" aria-label="Steps of pull request ${pr.pr}">${flow}</ol></details></details>`;
 }
 
 // ── The page ──
@@ -118,7 +147,7 @@ export const pageHTML = ({ prs = null, demo = false, error = '', choices = new M
   if (error) body = `<p class="pl-error" role="alert">${e(error)} <button type="button" class="btn" data-pl="retry">Try again</button></p>`;
   else if (prs === null) body = `<p class="pl-loading" role="status">${artHTML('loading')}Loading…</p>`;
   else if (!prs.length) body = emptyHTML();
-  else body = prs.map((pr, index) => prHTML(pr, { open: choices.get(`${pr.repo}#${pr.pr}`) ?? index < 3, review: demo ? null : reviews.get(`${pr.repo}#${pr.pr}`) })).join('');
+  else body = prs.map((pr, index) => prHTML(pr, { open: choices.get(`${pr.repo}#${pr.pr}`) ?? index < 3, all: choices.get(`${pr.repo}#${pr.pr}:all`) ?? false, review: demo ? null : reviews.get(`${pr.repo}#${pr.pr}`) })).join('');
   return `${head}${banner}<div class="pl-list">${body}</div>`;
 };
 
@@ -140,14 +169,16 @@ export function mount(context) {
   root.classList.add('deck-pipeline');
   const headers = ['.head'].map(selector => root.parentElement?.querySelector(selector)).filter(Boolean).map(node => ({ node, hidden: node.hidden }));
   for (const { node } of headers) node.hidden = true;
-  let drawn = '';
+  let drawn = '', stopMotion = () => {};
   const paint = () => {
     if (stopped) return;
     const html = pageHTML({ prs, demo, error, choices, reviews });
     if (html === drawn) return;
     const top = root.scrollTop;
+    stopMotion();
     root.innerHTML = drawn = html;
     root.scrollTop = top;
+    stopMotion = startFields(root);
   };
   async function load() {
     const mine = ++epoch;
@@ -168,9 +199,10 @@ export function mount(context) {
     paint();
   }
   const onToggle = event => {
-    const key = event.target?.dataset?.pr;
-    if (!key || event.target.isConnected === false) return;
-    choices.set(key, event.target.open);
+    const target = event.target, all = target?.classList?.contains('pl-all');
+    const key = all ? target.parentElement?.dataset?.pr && `${target.parentElement.dataset.pr}:all` : target?.dataset?.pr;
+    if (!key || target.isConnected === false) return;
+    choices.set(key, target.open);
   };
   const onClick = event => {
     const action = event.target?.closest?.('[data-pl]')?.dataset.pl;
@@ -186,7 +218,7 @@ export function mount(context) {
   return {
     refresh() { void load(); },
     stop() {
-      stopped = true; epoch++; request?.abort(); globalThis.clearInterval?.(timer);
+      stopped = true; epoch++; request?.abort(); globalThis.clearInterval?.(timer); stopMotion();
       root.removeEventListener('toggle', onToggle, true); root.removeEventListener('click', onClick);
       root.classList.remove('deck-pipeline'); root.innerHTML = '';
       for (const { node, hidden } of headers) node.hidden = hidden;

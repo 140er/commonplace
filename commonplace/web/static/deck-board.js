@@ -5,6 +5,7 @@ import { segHTML } from './seg.js';
 import { escape as e, actor } from './api.js';
 import { inNeedsQueue, needsMeCount, currentNeeds, hideReferences } from './needs-me.js';
 import { artHTML } from './deck-art.js';
+import { progressHTML, startFields } from './deck-cards.js';
 
 // What the card itself says: the server flagged it for this person. Used only while no owner queue is loaded.
 const awaitsYou = (card, me) => card.status !== 'done' && (card.need === 'you' ||
@@ -21,6 +22,17 @@ export function stateWord(card, me, needs) {
   if (card.status === 'doing' || card.need === 'working') return 'Building';
   return card.snoozed ? 'On hold' : 'Ready';
 }
+// The phase colour of a state word (the Deck cards colour map). Building and Checking are the states where work is moving:
+// those also get a slim progress strip. A state with no colour (Ready, On hold) shows none.
+const STATE_PHASE = { Building: 'blue', Checking: 'pink', 'In review': 'violet', 'Needs you': 'gold', Live: 'green' };
+const phaseAttr = word => STATE_PHASE[word] ? ` data-phase="${STATE_PHASE[word]}"` : '';
+const stateProgress = word => word === 'Building' || word === 'Checking' ? progressHTML({ phase: STATE_PHASE[word], label: `${word}: work is moving` }) : '';
+// The state line of the card drawer: a coloured dot, the state word, the stored status, and the progress strip while work moves.
+export function stateLine(card, me, reserved = '') {
+  const word = stateWord(card, me), tone = needsOwner(card, me) ? 'waiting' : card.status === 'done' ? 'live' : 'idle';
+  return `<div class="deck-card-state"><i class="deck-board-dot ${tone}"${phaseAttr(word)} aria-hidden="true"></i>${e(word)}<span aria-hidden="true"> · </span><span data-card-status>${e(STATUS_NAMES[card.status] || card.status)}</span>${reserved}</div>${stateProgress(word)}`;
+}
+
 // Display copy only: stored text and action values are never changed.
 const REFERENCE = /(?:\bPR\s*)?(?<!&)#\d+\b/gi;
 function copy(value, references) {
@@ -45,7 +57,7 @@ const columns = [['todo', 'Waiting on you', 'waiting'], ['doing', 'Active', 'bus
 const reservedLine = card => card.reserved_for ? `<p class="card-reserved" data-reserved-for>Reserved for ${e(card.reserved_for)}</p>` : '';
 function cardHTML(card, options, first) {
   const selected = options.selected === card.number, name = botName(card, options), word = stateWord(card, options.me);
-  return `<article class="card${needsOwner(card, options.me) ? ' is-you' : ''}${selected ? ' is-selected' : ''}" data-card="${e(card.number)}" data-key="${e(card.number)}" draggable="true" tabindex="${first || selected ? 0 : -1}" aria-label="${e(cardTitle(card.title))}"${selected ? ' aria-current="true"' : ''}><div class="card-top"></div><h3><a href="#/card/${e(card.number)}" tabindex="-1">${e(cardTitle(card.title))}</a></h3><div class="card-meta">${avatar(name)}<span class="deck-board-bot">${e(name)}</span><span aria-hidden="true">·</span><span data-card-state>${e(word)}</span>${word === 'In review' ? '' : `<span aria-hidden="true">·</span><span data-card-status>${e(STATUS_NAMES[card.status] || card.status)}</span>`}</div>${reservedLine(card)}${snoozedLine(card)}</article>`;
+  return `<article class="card${needsOwner(card, options.me) ? ' is-you' : ''}${selected ? ' is-selected' : ''}"${phaseAttr(word)} data-card="${e(card.number)}" data-key="${e(card.number)}" draggable="true" tabindex="${first || selected ? 0 : -1}" aria-label="${e(cardTitle(card.title))}"${selected ? ' aria-current="true"' : ''}><div class="card-top"></div><h3><a href="#/card/${e(card.number)}" tabindex="-1">${e(cardTitle(card.title))}</a></h3><div class="card-meta">${avatar(name)}<span class="deck-board-bot">${e(name)}</span><span aria-hidden="true">·</span><span data-card-state>${e(word)}</span>${word === 'In review' ? '' : `<span aria-hidden="true">·</span><span data-card-status>${e(STATUS_NAMES[card.status] || card.status)}</span>`}</div>${stateProgress(word)}${reservedLine(card)}${snoozedLine(card)}</article>`;
 }
 // Just after Add card: say which column holds the new card and the state the server gave it (the Deck has no
 // Todo column), read from the card itself so a queue that has not caught up cannot name another place; else the usual intro.
@@ -123,5 +135,6 @@ export function bindDeckBoard(root) {
   if (add) seatActions(add);
   const activeColumn = scroller.querySelector('[data-active="true"]'), firstColumn = scroller.querySelector('.col');
   if (activeColumn && firstColumn && scroller.scrollWidth > scroller.clientWidth) scroller.scrollLeft = activeColumn.offsetLeft - firstColumn.offsetLeft;
-  return () => { scroller.removeEventListener('scrollend', syncColumn); if (add) releaseActions(add); };
+  const stopMotion = startFields(root);
+  return () => { scroller.removeEventListener('scrollend', syncColumn); stopMotion(); if (add) releaseActions(add); };
 }

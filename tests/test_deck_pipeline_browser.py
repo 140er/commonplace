@@ -5,6 +5,7 @@ Set PIPELINE_SHOTS to a directory to also write screenshots."""
 import json
 import mimetypes
 import os
+import re
 import shutil
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -13,7 +14,18 @@ import pytest
 
 STATIC = Path(__file__).resolve().parents[1] / "commonplace/web/static"
 FIXTURE = json.loads(Path(__file__).with_name("pipeline_fixture.json").read_text())
-STYLES = ["app", "screens", "map", "mix", "ui", "deck", "deck-capy", "deck-art", "deck-shell"]
+STYLES = [
+    "app",
+    "screens",
+    "map",
+    "mix",
+    "ui",
+    "deck",
+    "deck-capy",
+    "deck-art",
+    "deck-shell",
+    "deck-cards",
+]
 
 
 def mount(page, answer, route="#/pipeline"):
@@ -57,6 +69,11 @@ def mount(page, answer, route="#/pipeline"):
     page.wait_for_selector(".pl-pr, .pl-empty", timeout=5000)
 
 
+def open_steps(page):
+    """The step blocks sit under "All steps and waits"; open them to measure the canvas."""
+    page.evaluate("document.querySelectorAll('.pl-all').forEach(el => { el.open = true; })")
+
+
 def browser_page(pw, width, height=900, **options):
     browser = pw.chromium.launch(executable_path=shutil.which("google-chrome"))
     return browser, browser.new_page(
@@ -93,6 +110,7 @@ def test_desktop_draws_connected_blocks_in_a_wrapping_canvas(pw):
     browser, page = browser_page(pw, 1280)
     try:
         mount(page, FIXTURE)
+        open_steps(page)
         scroll = page.evaluate("document.documentElement.scrollWidth")
         assert scroll == 1280
         first = page.locator(".pl-pr").first
@@ -109,7 +127,7 @@ def test_desktop_draws_connected_blocks_in_a_wrapping_canvas(pw):
                 assert (
                     wire["left"] >= block["right"] - 0.5
                 )  # the connector starts where its block ends
-        assert first.locator("summary").bounding_box()["height"] >= 44
+        assert first.locator("> summary").bounding_box()["height"] >= 44
         for pill in boxes(page, ".pl-wait"):
             assert pill["right"] - pill["left"] <= 76, pill
         shot(page, "desktop-1280")
@@ -121,6 +139,7 @@ def test_phone_stacks_every_block_and_connector_vertically(pw):
     browser, page = browser_page(pw, 390, 844)
     try:
         mount(page, FIXTURE)
+        open_steps(page)
         assert page.evaluate("document.documentElement.scrollWidth") == 390
         blocks = boxes(page, ".pl-pr:first-of-type .pl-block")
         assert len(blocks) == 11
@@ -179,3 +198,97 @@ def test_the_example_banner_and_pr_header_stats_fit_the_phone(pw):
             assert stat["left"] >= 0 and stat["right"] <= 390, stat
     finally:
         browser.close()
+
+
+def failed_answer():
+    answer = json.loads(json.dumps(FIXTURE))
+    row = next(item for item in answer["prs"] if item["pr"] == 102)
+    row["state"], row["current_step"] = "failed", "check"
+    check = next(step for step in row["steps"] if step["step"] == "check")
+    check.update(
+        state="fail",
+        running=False,
+        end="2026-11-15T11:52:00.000Z",
+        detail="Smoke test failed: /healthz answered 503",
+    )
+    return answer
+
+
+def test_the_deck_leads_with_the_active_step_and_three_strips_behind_it(pw):
+    browser, page = browser_page(pw, 1280)
+    try:
+        mount(page, FIXTURE)
+        deck = page.locator(".pl-pr:first-of-type .pl-deck")
+        assert deck.locator(".dk-card").count() == 1
+        assert deck.locator(".dk-card h4").inner_text() == "Check"
+        assert deck.locator(".dk-card .dk-log").inner_text().strip()
+        fonts = page.evaluate("""() => { const log = document.querySelector('.pl-deck .dk-log'), head = document.querySelector('.pl-deck .dk-card h4');
+          return [getComputedStyle(log).fontFamily, getComputedStyle(head).fontFamily]; }""")
+        assert "monospace" in fonts[0] and "monospace" not in fonts[1], fonts
+        layers = boxes(page, ".pl-pr:first-of-type .dk-layer")
+        assert (
+            len(layers) == 4
+            and layers[0]["width"]
+            < layers[-1]["width"]
+            < boxes(page, ".pl-pr:first-of-type .dk-card")[0]["width"]
+        )
+        assert page.locator(".pl-pr:first-of-type .dk-layer[data-fade]").count() == 1
+        # Folded blocks stay reachable.
+        assert page.locator(".pl-pr:first-of-type .pl-all").get_attribute("open") is None
+        shot(page, "deck-1280")
+    finally:
+        browser.close()
+
+
+def test_a_failed_step_turns_red_in_place_with_its_reason(pw):
+    browser, page = browser_page(pw, 390, 844)
+    try:
+        mount(page, failed_answer())
+        card = page.locator(".pl-pr:first-of-type .dk-card")
+        assert card.get_attribute("data-state") == "fail"
+        assert "Smoke test failed: /healthz answered 503" in card.locator(".dk-log").inner_text()
+        assert page.locator("dialog[open], [role=dialog]").count() == 0
+        red = page.evaluate(
+            "getComputedStyle(document.querySelector('.pl-pr .dk-card')).borderTopColor"
+        )
+        channels = [float(part) for part in re.findall(r"[0-9.]+", red)[:3]]
+        assert channels[0] > channels[1] and channels[0] > channels[2], red  # red leads
+        assert page.evaluate("document.documentElement.scrollWidth") == 390
+        for box in boxes(page, ".pl-pr:first-of-type .dk-layer, .pl-pr:first-of-type .dk-card"):
+            assert box["left"] >= 0 and box["right"] <= 390, box
+        shot(page, "deck-failed-390")
+    finally:
+        browser.close()
+
+
+def test_the_summary_card_lists_every_step_on_the_phone(pw):
+    browser, page = browser_page(pw, 390, 844)
+    try:
+        mount(page, FIXTURE)
+        summary = page.locator(".dk-summary").first
+        assert summary.locator(".dk-steps li").count() == 11
+        assert summary.locator("h4").inner_text() == "Deployed"
+        assert page.evaluate("document.documentElement.scrollWidth") == 390
+        shot(page, "deck-summary-390")
+    finally:
+        browser.close()
+
+
+def test_reduced_motion_draws_the_field_still(pw):
+    for motion, expected in (("reduce", "none"), ("no-preference", "dk-pulse")):
+        browser, page = browser_page(pw, 1280, reduced_motion=motion)
+        try:
+            mount(page, FIXTURE)
+            names = page.evaluate(
+                """() => [...document.querySelectorAll('.dk-mark[data-state="running"] circle:last-child')]
+                  .map(el => getComputedStyle(el).animationName)"""
+            )
+            assert names and set(names) == {expected}, (motion, names)
+            painted = page.evaluate(
+                """() => { const c = document.querySelector('.dk-field canvas'); if (!c || !c.width) return false;
+                  const data = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+                  for (let i = 3; i < data.length; i += 4) if (data[i] > 0) return true; return false; }"""
+            )
+            assert painted, motion
+        finally:
+            browser.close()

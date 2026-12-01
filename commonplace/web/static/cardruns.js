@@ -1,4 +1,5 @@
 import { api as request, escape as e, elapsed } from "./api.js";
+import { cardHTML, stripHTML, startFields, duration, clock, VISIBLE_STRIPS } from "./deck-cards.js";
 
 // "Runs" in the card panel: the start jobs of one card, from GET /api/card-starts?task=<n>.
 // The route answers only a signed-in owner (all jobs) or a trusted agent token (its own jobs); anyone
@@ -158,7 +159,8 @@ export function runLedgerHTML(job) {
   return `${ended}<p class="run-usage">${e(tokenWords(run))} · ${e(costWords(run))}</p>${logHTML(run.log_ref)}`;
 }
 
-function runHTML(job) {
+// What of a run the person reads in both looks: where it ran, why it stopped, the thread, the ledger and the controls.
+function runParts(job) {
   const reason = outcomeWords(job.outcome_code);
   const machine = job.machine_label ? ` · ${e(job.machine_label)}` : "";
   const when = job.updated_at ? ` · <time datetime="${e(job.updated_at)}" title="${e(job.updated_at)}">${e(ago(job.updated_at))}</time>` : "";
@@ -166,12 +168,75 @@ function runHTML(job) {
   const resolve = job.state === "uncertain"
     ? `<form class="run-resolve" data-run-resolve="${e(job.job)}"><p>If it did start, paste the thread id of the agent that is running it.</p><div class="run-resolve-row"><label class="sr" for="run-thread-${e(job.job)}">Thread id</label><input id="run-thread-${e(job.job)}" name="thread" autocomplete="off" spellcheck="false" maxlength="256" placeholder="Thread id"><button class="btn sm" type="submit" value="started">It started</button><button class="btn sm" type="submit" value="failed" formnovalidate>It failed</button></div></form>`
     : "";
-  return `<li data-run="${e(job.job)}" data-state="${e(job.state)}"><p class="run-line"><span class="tag run-state">${e(runStateWords(job) || STATE_WORDS[job.state] || job.state)}</span>${machine}${when}</p>${reason ? `<p class="run-reason">${e(reason)}</p>` : ""}${job.thread_id ? `<p class="run-thread">Thread <code>${e(job.thread_id)}</code></p>` : ""}${runLedgerHTML(job)}${cancel}${resolve}</li>`;
+  return { machine, when, cancel, resolve, reason: reason ? `<p class="run-reason">${e(reason)}</p>` : "", thread: job.thread_id ? `<p class="run-thread">Thread <code>${e(job.thread_id)}</code></p>` : "" };
 }
 
+function runHTML(job) {
+  const { machine, when, cancel, resolve, reason, thread } = runParts(job);
+  return `<li data-run="${e(job.job)}" data-state="${e(job.state)}"><p class="run-line"><span class="tag run-state">${e(runStateWords(job) || STATE_WORDS[job.state] || job.state)}</span>${machine}${when}</p>${reason}${thread}${runLedgerHTML(job)}${cancel}${resolve}</li>`;
+}
+
+const metaLine = ({ machine, when }) => { const text = `${machine}${when}`.replace(/^ · /, ""); return text ? `<p class="run-line">${text}</p>` : ""; };
+
+// ── The Deck look: the running run is a card with a progress field, finished runs are strips behind it ──
+// A run is live while the machine has it or reported its start without an end. A start nobody reported on is a finished one.
+export const isLive = (job) => ACTIVE.includes(job.state) || (job.state === "started" && !!job.run && !job.run.ended_at);
+const LIVE_TITLES = { queued: "Queued", leased: "Picked up", starting: "Starting", started: "Running", uncertain: "Not clear" };
+const LIVE_PHASES = { queued: "blue", leased: "violet", starting: "pink", started: "gold", uncertain: "gold" };
+// The mark and colour of a finished run: it ran to its end, it ended in an error, or it never ran.
+function endOf(job) {
+  if (job.state === "started") return job.run?.status === "errored" ? "fail" : job.run?.status === "stopped" ? "skipped" : "pass";
+  return job.state === "failed" ? "fail" : "skipped";
+}
+const seconds = (from, to) => { const span = (Date.parse(to) - Date.parse(from)) / 1000; return Number.isFinite(span) && span >= 0 ? span : null; };
+const since = (job) => seconds(job.run?.started_at || job.updated_at, new Date().toISOString());
+
+function liveRunHTML(job) {
+  const parts = runParts(job), { cancel, resolve, reason, thread } = parts;
+  const words = STATE_WORDS[job.state] || job.state, running = job.state === "started", sofar = since(job);
+  const body = `${metaLine(parts)}${reason}${thread}${runLedgerHTML(job)}${cancel}${resolve}`;
+  const card = cardHTML({
+    state: job.state === "uncertain" ? "queued" : "running", phase: LIVE_PHASES[job.state] || "gold", title: LIVE_TITLES[job.state] || words,
+    time: sofar == null ? "" : duration(sofar), live: running && sofar != null ? sofar : null, stamp: clock(job.run?.started_at || job.updated_at), log: words, body,
+    label: `${LIVE_TITLES[job.state] || words}: ${words}`,
+  });
+  // A machine that is waiting or unsure shows a still field; only a started run moves.
+  return `<li data-run="${e(job.job)}" data-state="${e(job.state)}">${running ? card : card.replace('data-live="true"', 'data-live="false"')}</li>`;
+}
+
+function finishedRunHTML(job, depth) {
+  const parts = runParts(job), { reason, thread } = parts;
+  const end = endOf(job), run = job.run, took = seconds(run?.started_at, run?.ended_at);
+  const title = runStateWords(job) || STATE_WORDS[job.state] || job.state;
+  const body = `${metaLine(parts)}${reason}${thread}${runLedgerHTML(job)}`;
+  const strip = stripHTML({ state: end, phase: "", title, time: took == null ? ago(job.updated_at) : duration(took), body });
+  return `<li data-run="${e(job.job)}" data-state="${e(job.state)}" data-depth="${depth}">${strip}</li>`;
+}
+
+// With no run going, the latest finished one is the card in front, so the section still opens on what happened last.
+function lastRunHTML(job) {
+  const parts = runParts(job), end = endOf(job), run = job.run, took = seconds(run?.started_at, run?.ended_at);
+  const title = runStateWords(job) || STATE_WORDS[job.state] || job.state;
+  const body = `${metaLine(parts)}${parts.reason}${parts.thread}${runLedgerHTML(job)}`;
+  const card = cardHTML({ state: end, phase: end === "pass" ? "green" : "", title, time: took == null ? ago(job.updated_at) : duration(took), stamp: clock(run?.ended_at || job.updated_at), log: end === "fail" ? outcomeWords(job.outcome_code) || title : took == null ? STATE_WORDS[job.state] || title : `${title} after ${duration(took)}`, body, label: title });
+  return `<li data-run="${e(job.job)}" data-state="${e(job.state)}">${card}</li>`;
+}
+
+// The list for a card's runs: older finished runs first, the nearest three stacked, the rest folded away, the live runs last.
+function runDeckHTML(jobs) {
+  const live = jobs.filter(isLive), done = jobs.filter((job) => !isLive(job));
+  const front = live.length ? null : done.at(-1), behind = front ? done.slice(0, -1) : done;
+  const shown = behind.slice(-VISIBLE_STRIPS), older = behind.slice(0, behind.length - shown.length);
+  const strips = shown.map((job, index) => finishedRunHTML(job, shown.length - index)).join("");
+  const fold = older.length ? `<details class="dk-fold"><summary>${older.length} earlier ${older.length === 1 ? "run" : "runs"}</summary><ul class="run-list dk-runs">${older.map((job) => finishedRunHTML(job, 3)).join("")}</ul></details>` : "";
+  return `${fold}<ul class="run-list dk-runs">${strips}${live.map(liveRunHTML).join("")}${front ? lastRunHTML(front) : ""}</ul>`;
+}
+
+const deckLook = () => globalThis.document?.documentElement?.dataset?.ui === "deck";
+
 // The inner HTML of the section for a loaded list; `note` is the last refusal or confirmation.
-export function cardRunsHTML(jobs, note = "", start = null) {
-  const list = jobs.length ? `<ul class="run-list">${jobs.map(runHTML).join("")}</ul>` : `<p class="run-empty">No bot run has started on this card.</p>`;
+export function cardRunsHTML(jobs, note = "", start = null, deck = deckLook()) {
+  const list = !jobs.length ? `<p class="run-empty">No bot run has started on this card.</p>` : deck ? runDeckHTML(jobs) : `<ul class="run-list">${jobs.map(runHTML).join("")}</ul>`;
   return `<div class="sec-h"><h3>Runs</h3></div>${list}${startHTML(start, jobs)}<p class="run-note" role="status" aria-live="polite">${e(note)}</p>`;
 }
 
@@ -190,14 +255,16 @@ export async function attachCardRuns(mount, card, { api = request } = {}) {
   const key = keyOf(card);
   let revision = 0;
   const live = (token) => token === revision && slot.isConnected;
-  let current = { jobs: [], start: null };
+  let current = { jobs: [], start: null }, stopMotion = () => {};
   const show = (jobs, note = "", start = current.start) => {
     // A refresh must not undo what the owner picked in the Start form.
     const picked = Object.fromEntries(["machine", "project", "topic"].map((name) => [name, slot.querySelector?.(`[data-run-start] [name="${name}"]`)?.value]));
     current = { jobs, start };
     cache.set(key, current);
+    stopMotion();
     slot.innerHTML = cardRunsHTML(jobs, note, start);
     slot.hidden = false;
+    stopMotion = startFields(slot);
     for (const [name, value] of Object.entries(picked)) {
       const select = value ? slot.querySelector?.(`[data-run-start] [name="${name}"]`) : null;
       if (select && [...(select.options || [])].some((option) => option.value === value)) select.value = value;
