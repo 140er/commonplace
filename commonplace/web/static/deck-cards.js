@@ -32,6 +32,8 @@ const marks = {
   running: '<circle cx="8" cy="8" r="2" fill="currentColor" stroke="none"/>',
   queued: '<path d="M8 4.5V8l2.5 1.5"/>',
   skipped: '<path d="M5 8h6"/>',
+  leased: '<path d="M5 8h5.2M8.2 5.6 10.6 8l-2.4 2.4"/>',
+  starting: '<path d="M6.6 5.4v5.2L10.8 8z"/>',
   unclear: '<path d="M6.3 6.4a1.7 1.7 0 1 1 2.5 1.5c-.6.4-.8.8-.8 1.4"/><circle cx="8" cy="11.3" r=".7" fill="currentColor" stroke="none"/>',
   pending: '',
 };
@@ -41,7 +43,7 @@ export const markHTML = (state, cls = 'dk-mark') => `<svg class="${cls}" data-st
 // ── Pieces ──
 const phaseAttr = phase => phase ? ` data-phase="${e(phase)}"` : '';
 /** The time at the right of a header. A running item passes `live` (seconds so far) and the clock keeps counting. */
-const timeHTML = (text, live, label = '') => live != null ? `<span class="dk-time">${label ? `<span class="dk-so-far">${e(label)} </span>` : ''}<span data-dk-live="${Math.max(0, Math.floor(live))}">${e(text || '')}</span></span>` : text ? `<span class="dk-time">${e(text)}</span>` : '';
+const timeHTML = (text, live, label = '', suffix = '') => live != null ? `<span class="dk-time">${label ? `<span class="dk-so-far">${e(label)} </span>` : ''}<span data-dk-live="${Math.max(0, Math.floor(live))}">${e(text || '')}</span>${suffix ? `<span class="dk-so-far"> ${e(suffix)}</span>` : ''}</span>` : text ? `<span class="dk-time">${e(text)}</span>` : '';
 /**
  * The progress field: a grid of dots in the phase colour. `live` fields move (a calm wave); the others are
  * drawn once. `progress` (0 to 1) fills the grid up to that point; without it a live field travels along.
@@ -55,16 +57,17 @@ const logHTML = (stamp, text) => text ? `<p class="dk-log">${stamp ? `<time>${e(
  * `attrs` is extra attributes for the root. A `rest` card does not move: its mark holds still and its field rests (the clock still counts).
  * `liveLabel` names the counting time ("so far").
  */
-export function cardHTML({ state = 'running', phase = '', title, time = '', live = null, liveLabel = '', rest = false, stamp = '', log = '', field = true, progress = null, meta = '', body = '', attrs = '', label = '' }) {
+export function cardHTML({ state = 'running', phase = '', title, time = '', live = null, liveLabel = '', liveSuffix = '', rest = false, stamp = '', log = '', field = true, progress = null, meta = '', body = '', attrs = '', label = '' }) {
   const words = label || `${title}${time ? `, ${time}` : ''}`;
-  return `<article class="dk-card" data-state="${e(state)}"${phaseAttr(phase)}${rest ? ' data-rest' : ''}${attrs} aria-label="${e(words)}"><header class="dk-head">${markHTML(state)}<h4>${e(title)}</h4>${timeHTML(time, live, liveLabel)}</header>${field ? fieldHTML({ phase, state, progress, live: rest ? false : state === 'running' }) : ''}${logHTML(stamp, log)}${meta ? `<p class="dk-meta">${meta}</p>` : ''}${body}</article>`;
+  return `<article class="dk-card" data-state="${e(state)}"${phaseAttr(phase)}${rest ? ' data-rest' : ''}${attrs} aria-label="${e(words)}"><header class="dk-head">${markHTML(state)}<h4>${e(title)}</h4>${timeHTML(time, live, liveLabel, liveSuffix)}</header>${field ? fieldHTML({ phase, state, progress, live: rest ? false : state === 'running' }) : ''}${logHTML(stamp, log)}${meta ? `<p class="dk-meta">${meta}</p>` : ''}${body}</article>`;
 }
 /** The header strip of a finished item. With a `body` it opens to show it; without one it is plain. */
-export function stripHTML({ state = 'pass', phase = '', title, time = '', wait = '', range = '', link = '', detail = '', cost = '', note = '', body = '', open = false, attrs = '' }) {
+export function stripHTML({ state = 'pass', phase = '', title, time = '', wait = '', range = '', link = '', detail = '', ran = '', cost = '', note = '', noteHTML = '', phoneNote = '', body = '', open = false, attrs = '' }) {
   // `range` is the muted start-end clock of the item (hidden on a phone, where the header has no room for it).
-  const head = `${markHTML(state)}<h4>${e(title)}</h4>${link ? `<span class="dk-link">${link}</span>` : ''}${detail ? `<span class="dk-detail">${e(detail)}</span>` : ''}${wait ? `<span class="dk-wait">${e(wait)}</span>` : ''}${range ? `<span class="dk-range">${e(range)}</span>` : ''}${cost ? `<span class="dk-cost">${e(cost)}</span>` : ''}${timeHTML(time)}`;
+  const head = `${markHTML(state)}<h4>${e(title)}</h4>${link ? `<span class="dk-link">${link}</span>` : ''}${detail ? `<span class="dk-detail">${e(detail)}</span>` : ''}${wait ? `<span class="dk-wait">${e(wait)}</span>` : ''}${range ? `<span class="dk-range">${e(range)}</span>` : ''}${ran ? `<span class="dk-ran">${e(ran)}</span>` : ''}${cost ? `<span class="dk-cost">${e(cost)}</span>` : ''}${timeHTML(time)}`;
   // A `note` is one truncated line under the header, so the reason shows without opening the strip.
-  const line = note ? `<p class="dk-note">${e(note)}</p>` : '';
+  // `phoneNote` is the same facts for a phone, where the header has no room for them ("ran 3m 41s · 0.32 USD").
+  const line = (noteHTML || note ? `<p class="dk-note">${noteHTML || e(note)}</p>` : '') + (phoneNote ? `<p class="dk-note dk-phone">${e(phoneNote)}</p>` : '');
   return body ? `<details class="dk-strip" data-state="${e(state)}"${phaseAttr(phase)}${open ? ' open' : ''}${attrs}><summary><span class="dk-head">${head}</span>${line}</summary><div class="dk-strip-body">${body}</div></details>`
     : `<div class="dk-strip" data-state="${e(state)}"${phaseAttr(phase)}${attrs}><div class="dk-head">${head}</div>${line}</div>`;
 }
@@ -119,7 +122,7 @@ function drawField(canvas, t, reduced) {
   // Only a live field has a band that travels. A running field at rest, and one that has not started (queued, pending, or a
   // stated progress of 0), is an even row of faint dots: no band, because no progress is known.
   const resting = state === 'running' && progress === null && !live;
-  const empty = resting || state === 'queued' || state === 'pending' || state === 'unclear' || progress === 0;
+  const empty = resting || ['queued', 'leased', 'starting', 'pending', 'unclear'].includes(state) || progress === 0;
   const edge = state === 'running' && progress === null ? ((t * 0.11) % 1.25) - 0.1 : progress ?? 1;
   // A slim strip is only drawn while it moves (the board shows none at rest); nothing to paint for an empty one.
   if (slim && empty) return true;

@@ -70,7 +70,7 @@ export function stepLog(step, pr) {
   if (step.detail) return step.detail;
   if (state === 'running') return `${step.label} is running`;
   if (state === 'queued') return 'Queued, waiting to start';
-  if (state === 'pending') return `Not started yet: ${step.label} is next`;
+  if (state === 'pending') return step.detail || 'Waiting to start';
   if (state === 'pass') {
     const next = pr.steps[pr.steps.indexOf(step) + 1];
     return next?.wait?.ongoing ? `Waiting ${duration(next.wait.seconds)} for ${next.label}` : `${step.label} passed${took ? ` in ${took}` : ''}`;
@@ -82,7 +82,7 @@ function stepMeta(step, pr) {
   const wait = step.wait, parts = [linkHTML(step, pr)];
   // When the run stopped here, say how many later steps never ran.
   const skipped = stepState(step) === 'fail' ? pr.steps.slice(pr.steps.indexOf(step) + 1).filter(next => !next.present || next.state === 'pending').length : 0;
-  if (wait && !wait.overlap && wait.seconds >= 5) parts.push(e(wait.ongoing ? `waiting ${duration(wait.seconds)} so far` : `waited ${duration(wait.seconds)} before it`));
+  if (wait && !wait.overlap && wait.seconds >= 5 && stepState(step) !== 'pending') parts.push(e(wait.ongoing ? `waiting ${duration(wait.seconds)} so far` : `waited ${duration(wait.seconds)} before it`));
   if (skipped) parts.push(`${skipped} ${skipped === 1 ? 'step' : 'steps'} not run`);
   return parts.filter(Boolean).join(' · ');
 }
@@ -99,7 +99,7 @@ const afterReady = (step, lead) => lead?.to && step.start && Date.parse(step.sta
 const summaryOf = (pr, steps) => {
   const lead = pr.lead || {};
   return summaryHTML({ title: PR_WORDS[pr.state] || 'Done', total: duration(lead.seconds), steps: steps.map(step => ({ title: step.label, time: duration(step.duration), note: afterReady(step, lead), state: stepState(step), href: /^https:\/\//i.test(step.ref || '') ? step.ref : '' })),
-    stamp: clock(pr.updated_at), log: lead.seconds == null ? '' : `Ready in ${duration(lead.seconds)}`, attrs: ' data-pl-summary' });
+    stamp: clock(lead.to), log: lead.to ? 'Ready' : '', attrs: ' data-pl-summary' });
 };
 /**
  * The deck of one pull request: the active (or last) step as a large card, the steps before it as strips stacked behind
@@ -125,8 +125,12 @@ export function deckHTML(pr, { moving = true, earlier = false } = {}) {
   const state = stepState(active), running = state === 'running';
   // The field fills only for what is done: a running step travels, a queued or not yet started one stays empty.
   const progress = running ? null : state === 'pass' || state === 'fail' ? 1 : 0;
+  // A step that has not started has no field to fill; its header counts how long the pull request has waited for it.
+  const waiting = state === 'pending' && active.wait?.ongoing && active.wait.seconds >= 1 ? active.wait.seconds : null;
   const front = cardHTML({
-    state, phase: stepPhase(active), title: active.label, time: state === 'fail' ? ['Failed', duration(active.duration)].filter(Boolean).join(' · ') : duration(active.duration), live: running ? active.duration ?? 0 : null, liveLabel: 'so far', rest: running && !moving,
+    state, phase: stepPhase(active), title: active.label, field: state !== 'pending',
+    time: state === 'fail' ? ['Failed', duration(active.duration)].filter(Boolean).join(' · ') : waiting != null ? duration(waiting) : duration(active.duration),
+    live: running ? active.duration ?? 0 : waiting, liveLabel: running ? 'so far' : waiting != null ? 'waiting' : '', rest: running && !moving,
     stamp: clock(active.end || active.start || active.queued_at || active.last_at), log: stepLog(active, pr),
     progress, meta: stepMeta(active, pr), body: nextHTML(active, pr), attrs: ` data-step="${e(active.step)}"`,
   });
@@ -165,7 +169,7 @@ export function prHTML(pr, { open = true, review = null, all = false, earlier = 
   const leadNote = lead.in_progress ? 'so far' : pr.state === 'failed' ? 'until it stopped' : lead.basis === 'first_event' ? 'from the first step' : '';
   const stats = [
     stat('lead', lead.seconds == null ? '–' : duration(lead.seconds), leadNote, lead.from ? `From ${stamp(lead.from)}${lead.to ? ` to ${stamp(lead.to)}` : ''} (Amsterdam time)` : ''),
-    stat('slowest', slow ? `${e(stepLabel(pr, slow.step))} · ${duration(slow.seconds)}` : '–'),
+    stat('slowest', slow ? `${e(stepLabel(pr, slow.step))} · <span class="pl-nowrap">${duration(slow.seconds)}</span>` : '–'),
     stat('wait', wait ? `${duration(wait.seconds)}` : '–', wait ? `before ${stepLabel(pr, wait.before)}${wait.ongoing ? ', still waiting' : ''}` : ''),
     pr.current_step && pr.state !== 'done' ? stat('now', e(stepLabel(pr, pr.current_step))) : '',
   ].join('');

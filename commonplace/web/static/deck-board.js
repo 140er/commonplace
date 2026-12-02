@@ -30,13 +30,12 @@ const moves = word => word === 'Building' || word === 'Checking';
 // Only one strip is drawn on the board: the selected card's, else the first. The other Building cards show none (a resting strip
 // would read as a stray rule or a 0% bar), so a column of Building cards does not pulse or sweep in lockstep.
 const stateProgress = (word, live = true) => moves(word) && live ? progressHTML({ phase: STATE_PHASE[word], label: `${word}: work is moving`, live }) : '';
-// The state line of the card drawer: a coloured dot, the state word and the stored status. The progress strip that goes with it
-// (`stateStrip`) sits under the title, so the title does not move.
+// The state line of the card drawer: a coloured dot, the state word and the stored status. The drawer has no strip of its own: what
+// moves there is the running card in its Runs, so the view never has two moving things.
 export function stateLine(card, me, reserved = '') {
   const word = stateWord(card, me), tone = needsOwner(card, me) ? 'waiting' : card.status === 'done' ? 'live' : 'idle';
   return `<div class="deck-card-state"><i class="deck-board-dot ${tone}"${phaseAttr(word)} aria-hidden="true"></i>${e(word)}<span aria-hidden="true"> · </span><span data-card-status>${e(STATUS_NAMES[card.status] || card.status)}</span>${reserved}</div>`;
 }
-export const stateStrip = (card, me) => stateProgress(stateWord(card, me));
 
 // Display copy only: stored text and action values are never changed.
 const REFERENCE = /(?:\bPR\s*)?(?<!&)#\d+\b/gi;
@@ -72,7 +71,8 @@ function boardNotice(cards, columns, { added, me, board }) {
   return card ? `<p class="deck-board-intro" role="status" data-board-added>${e(addedNotice(card, me))}</p>` : (board?.name ? `<p class="deck-board-intro"><b class="deck-board-name">${e(board.name)}</b><a class="deck-board-switch" href="#/boards" aria-label="Switch project">Switch project<svg class="i" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></a></p>` : '<p class="deck-board-intro">Every card follows its change from idea to live.</p>');
 }
 export function deckBoardView({ cards = [], filter = 'all', form = '', sheet = true, column = '', steps = '', ...options }) {
-  const moving = (cards.find(card => card.number === options.selected && moves(stateWord(card, options.me))) || cards.find(card => moves(stateWord(card, options.me))))?.number;
+  // One moving thing per view: with a card open the motion belongs to that card's Runs, so no board strip moves; otherwise the first Building card's does.
+  const moving = options.selected != null ? undefined : cards.find(card => moves(stateWord(card, options.me)))?.number;
   options.moving = moving;
   const backlog = cards.filter(card => card.status === 'backlog' && !needsOwner(card, options.me));
   const count = status => cards.filter(card => (card.status !== 'backlog' || needsOwner(card, options.me)) && boardGroup(card, options.me) === status).length;

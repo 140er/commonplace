@@ -375,3 +375,18 @@ def test_only_the_first_building_card_shows_a_strip_and_it_moves(browser):
         assert any(int(v) > 0 for v in after[0].split(",")[3::4]), "and it is drawn"
     finally:
         page.close()
+
+
+def test_no_board_strip_moves_while_a_card_is_open(browser):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    try:
+        open_board(page)
+        assert page.locator(".deck-board .card .dk-progress").count() == 1
+        page.locator('.card[data-card="3"] h3').click()
+        page.wait_for_selector(".deck-card-drawer")
+        assert page.locator(".deck-board .card .dk-progress").count() == 0, (
+            "the open card's Runs carry the motion"
+        )
+        assert page.locator(".deck-card-drawer .dk-progress").count() == 0
+    finally:
+        page.close()

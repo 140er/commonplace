@@ -199,8 +199,6 @@ export function liveJobs(jobs, working = false) {
   const newest = working ? open.at(-1) : null;
   return jobs.filter((job) => ACTIVE.includes(job.state) || job === newest);
 }
-const LIVE_TITLES = { queued: "Queued", leased: "Picked up", starting: "Starting", started: "Running", uncertain: "Not clear" };
-const LIVE_PHASES = { queued: "blue", leased: "violet", starting: "pink" };
 const unreported = (job) => job.state === "started" && !job.run?.ended_at;
 // The mark of a finished run: it ran to its end, it ended in an error, or it never ran or has no reported end.
 function endOf(job) {
@@ -211,45 +209,65 @@ const seconds = (from, to) => { const span = (Date.parse(to) - Date.parse(from))
 const since = (job) => seconds(job.run?.started_at || job.updated_at, new Date().toISOString());
 const titleOf = (job) => runStateWords(job) || STATE_WORDS[job.state] || job.state;
 
-// The card's start refusal says the machine or its worker cannot be reached: whatever the machine "has" cannot be followed.
-export const UNREACHABLE = ["worker_unavailable", "machine_unavailable"];
+// The card's start refusal says the run's machine cannot be reached (no machine, not attested, switched off, or its worker is gone):
+// whatever the machine "has" cannot be followed.
+export const UNREACHABLE = ["worker_unavailable", "machine_unavailable", "no_machine", "binding_not_attested"];
 export const isUnreachable = (start) => UNREACHABLE.includes(start?.refusal);
-// The phase colour of a run that is going: the card's own (blue while Building, pink while Checking). Gold is kept for "Needs you".
+// The phase colour of a run that is going: the card's own (blue while Building, pink while Checking). Every live state wears it, and
+// the marks tell the states apart; gold, violet and pink mean other things elsewhere (Needs you, In review, Checking).
 export const livePhase = (card) => (card?.need === "checks" ? "pink" : "blue");
+
+// What each live state says: the title, the words before and after its counting time, and the mark it wears.
+const LIVE = {
+  queued: { title: "Queued", before: "queued", after: "ago", state: "queued" },
+  leased: { title: "Picked up", before: "picked up", after: "ago", state: "leased" },
+  starting: { title: "Starting", before: "started", after: "ago", state: "starting" },
+  started: { title: "Running", before: "so far", after: "", state: "running" },
+  uncertain: { title: "Not clear", before: "not clear for", after: "", state: "unclear" },
+};
 
 function liveRunHTML(job, { unreachable = false, phase = "blue" } = {}) {
   const parts = runParts(job), { cancel, resolve, reason } = parts;
-  const words = STATE_WORDS[job.state] || job.state, sofar = since(job);
-  // An unreachable machine makes every live run "not clear": a still card, no clock, no moving field (Cancel and the choice stay).
-  const lost = unreachable || job.state === "uncertain", running = job.state === "started" && !lost;
+  const words = STATE_WORDS[job.state] || job.state, sofar = since(job), kind = LIVE[job.state] || LIVE.queued;
+  // On a machine that cannot be reached a queued run stays "Queued" (it waits until the machine can be reached); a run the machine
+  // had picked up or started becomes "Not clear": a still card, no sweeping field. Every time keeps counting, with its words.
+  const queuedOnLost = unreachable && job.state === "queued";
+  const lost = job.state === "uncertain" || (unreachable && !queuedOnLost);
+  const running = job.state === "started" && !lost;
   // A started run says where it started in its log line, so its meta line carries only the thread.
   const body = `${metaLine(parts, job, true, !running)}${reason}${runLedgerHTML(job, true)}${cancel}${resolve}`;
-  // Only a started run on a reachable machine is "running": it pulses its mark and sweeps its field. A start that waits (queued,
-  // picked up, starting) shows the clock mark and an empty field; an unclear one shows a neutral, empty field and says so.
-  // Every live time keeps counting on the 1 s clock ("waiting 14s" next to a stuck start must not stand still); only a started run's field moves.
-  const label = running ? "" : lost ? "not clear for" : "waiting";
-  const log = running ? (job.machine_label ? `Started on ${job.machine_label}` : "Started") : unreachable && job.state !== "uncertain" ? "The machine cannot be reached, so this run cannot be followed" : words;
+  const uncertain = job.state === "uncertain";
+  const before = lost ? (uncertain ? "not clear for" : job.state === "started" ? "started" : kind.before) : kind.before;
+  const after = lost ? (uncertain ? "" : "ago") : kind.after;
+  const log = running ? (job.machine_label ? `Started on ${job.machine_label}` : "Started") : queuedOnLost ? "Waits until the machine can be reached" : lost && job.state !== "uncertain" ? "The machine cannot be reached, so this run cannot be followed" : words;
   const card = cardHTML({
-    state: running ? "running" : lost ? "unclear" : "queued", phase: lost ? "" : running ? phase : LIVE_PHASES[job.state] || phase, title: lost ? "Not clear" : LIVE_TITLES[job.state] || words,
-    time: sofar == null ? "" : duration(sofar), live: unreachable && job.state !== "uncertain" ? null : sofar, liveLabel: label,
+    state: lost ? "unclear" : running ? "running" : kind.state, phase: lost ? "" : phase, title: lost ? "Not clear" : kind.title,
+    time: sofar == null ? "" : duration(sofar), live: sofar, liveLabel: before, liveSuffix: after,
     stamp: clock(job.run?.started_at || job.updated_at), log, progress: running ? null : 0, body,
-    label: `${lost ? "Not clear" : LIVE_TITLES[job.state] || words}: ${words}`,
+    label: `${lost ? "Not clear" : kind.title}: ${words}`,
   });
   return `<li data-run="${e(job.job)}" data-state="${e(job.state)}">${card}</li>`;
 }
 
 // What a finished run says about itself: how long it ran ("ran 14m 00s"), or else how long ago it was ("21h ago"), once.
 const spanOf = (job) => seconds(job.run?.started_at, job.run?.ended_at);
-const headTime = (job) => (spanOf(job) == null ? ago(job.updated_at) : `${ago(job.run.ended_at) || ago(job.updated_at)} · ran ${duration(spanOf(job))}`);
+const headTime = (job) => (spanOf(job) == null ? ago(job.updated_at) : ago(job.run.ended_at) || ago(job.updated_at));
+const ranWords = (job) => (spanOf(job) == null ? "" : `ran ${duration(spanOf(job))}`);
 // The one-line reason of a run that did not go well, shown on its strip so it reads at a glance.
 const noteOf = (job) => unreported(job) ? "Started, and nothing more was reported" : outcomeWords(job.outcome_code) || (endOf(job) === "fail" ? "The run reported an error before it ended." : "");
 const finishedTitle = (job) => unreported(job) ? "No end reported" : titleOf(job);
 
 function finishedRunHTML(job, depth, opened = new Set()) {
-  // The strip's one line under its header: why it went badly, else the thread it ran in. Tokens and cost stay behind the chevron.
-  const parts = runParts(job), why = endOf(job) === "pass" ? "" : noteOf(job), note = why || (job.thread_id ? `Thread ${job.thread_id}` : "");
-  const body = `${metaLine(parts, job, !note)}${why ? "" : parts.reason}${runLedgerHTML(job, true)}`;
-  const strip = stripHTML({ state: endOf(job), phase: "", title: finishedTitle(job), time: unreported(job) ? ago(job.run?.started_at || job.updated_at) : headTime(job), note, cost: job.state === "started" ? costAmount(job.run) : "", body, open: opened.has(job.job) });
+  // The strip's one line under its header: why it went badly, else the thread it ran in (as code). Tokens stay behind the chevron.
+  // On a phone "ran ..." and the cost move to a line of their own, so the title keeps the header.
+  const parts = runParts(job), why = endOf(job) === "pass" ? "" : noteOf(job);
+  const thread = job.thread_id ? `Thread <code class="run-thread-id" title="Agent thread">${e(job.thread_id)}</code>` : "";
+  const cost = job.state === "started" ? costAmount(job.run) : "", ran = ranWords(job);
+  const body = `${metaLine(parts, job, !(why || thread))}${why ? "" : parts.reason}${runLedgerHTML(job, true)}`;
+  const strip = stripHTML({
+    state: endOf(job), phase: "", title: finishedTitle(job), time: unreported(job) ? ago(job.run?.started_at || job.updated_at) : headTime(job),
+    ran, cost, note: why, noteHTML: why ? "" : thread, phoneNote: [ran, cost].filter(Boolean).join(" · "), body, open: opened.has(job.job),
+  });
   return `<li data-run="${e(job.job)}" data-state="${e(job.state)}" data-depth="${depth}">${strip}</li>`;
 }
 

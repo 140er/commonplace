@@ -30,6 +30,7 @@
 .pl-stat b { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .pl-stat i { font-style: normal; font-size: 11px; color: var(--ink3); }
 .pl-stat[data-stat="slowest"] b { color: var(--amber); }
+.pl-nowrap { white-space: nowrap; }
 .pl-meta { margin: 0; padding: 0 18px 4px; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--ink3); }
 .pl-meta a, .pl-links a { color: var(--violet-ink); text-underline-offset: 3px; }
 .pl-meta a:focus-visible, .pl-links a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 2px; }

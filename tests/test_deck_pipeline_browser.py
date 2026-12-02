@@ -384,7 +384,11 @@ def test_a_pull_request_waiting_on_its_next_step_shows_that_step_as_the_front_ca
             card.get_attribute("data-step") == "merge"
             and card.get_attribute("data-state") == "pending"
         )
-        assert "Not started yet" in card.locator(".dk-log").inner_text()
+        assert "Waiting to start" in card.locator(".dk-log").inner_text()
+        assert card.locator(".dk-field").count() == 0, (
+            "no empty field for a step that has not started"
+        )
+        assert card.locator(".dk-time").inner_text().startswith("waiting 10m 00s")
         assert (
             page.locator(".pl-pr:first-of-type .dk-layer .dk-strip[data-step='check']").count() == 1
         )
@@ -450,5 +454,23 @@ def test_strip_marks_wear_their_phase_colour(pw):
             "[...document.querySelectorAll('.pl-pr:first-of-type .dk-strip[data-phase] .dk-mark')].map(el => getComputedStyle(el).color)"
         )
         assert len(marks) >= 3 and "rgb(134, 149, 166)" not in marks, marks  # not the neutral grey
+    finally:
+        browser.close()
+
+
+def test_a_phone_lines_the_strip_durations_up_on_the_right(pw):
+    browser, page = browser_page(pw, 390, 844)
+    try:
+        mount(page, FIXTURE)
+        gaps = page.evaluate(
+            """() => [...document.querySelectorAll('.pl-pr:first-of-type .dk-layer .dk-strip')].map(strip =>
+              strip.getBoundingClientRect().right - strip.querySelector('.dk-time').getBoundingClientRect().right)"""
+        )
+        assert gaps and all(0 <= gap <= 20 for gap in gaps), gaps
+        stat = page.evaluate(
+            """() => { const b = document.querySelector('.pl-pr:first-of-type [data-stat="slowest"] b'); const span = b.querySelector('.pl-nowrap');
+              return { whole: span.getClientRects().length } }"""
+        )
+        assert stat["whole"] == 1, stat  # the duration never breaks across lines
     finally:
         browser.close()

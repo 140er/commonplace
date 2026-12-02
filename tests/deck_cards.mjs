@@ -59,7 +59,8 @@ test('a deployed pull request ends in a summary card with every step and the tot
   const summary = html.slice(html.indexOf('dk-summary'));
   for (const step of row.steps) assert.ok(text(summary).includes(`${step.label}${step.step === 'backup_proof' ? ' after ready' : ''} ${duration(step.duration)}`), step.label);
   assert.match(summary, /<h4>Deployed<\/h4>/);
-  assert.match(summary, /Ready in 57m 14s/);
+  assert.doesNotMatch(summary, /Ready in/, 'the total is the headline only, not repeated in the footer');
+  assert.match(summary, /<p class="dk-log"><time>[0-9:]{8}<\/time> <span>Ready<\/span><\/p>/, 'the footer is the ready moment');
   // The summary stands alone: its steps are not repeated as strips behind it.
   assert.doesNotMatch(html, /dk-layer|dk-strip/);
   assert.match(html, /<ul class="dk-steps">/);
@@ -182,19 +183,21 @@ test('a failed strip shows its reason on a second line and the quiet ledger drop
 });
 
 test('a start that waits is an empty still field with its own mark; only a started run is "running"', () => {
-  const states = ['queued', 'leased', 'starting', 'uncertain'], phases = { queued: 'blue', leased: 'violet', starting: 'pink', uncertain: '' };
-  for (const state of states) {
+  // Every live state wears the card's phase (blue while Building); the marks tell the states apart, not violet or pink.
+  const kinds = { queued: ['queued', 'queued ', ' ago', 'Queued'], leased: ['leased', 'picked up ', ' ago', 'Picked up'], starting: ['starting', 'started ', ' ago', 'Starting'], uncertain: ['unclear', 'not clear for ', '', 'Not clear'] };
+  for (const [state, [shown, before, after, title]] of Object.entries(kinds)) {
     const html = cardRunsHTML([job({ job: 'job_1', state, thread_id: null })], '', null, true);
     const card = html.slice(html.indexOf('<article class="dk-card"'));
-    const shown = state === 'uncertain' ? 'unclear' : 'queued';
     assert.match(card, new RegExp(`^<article class="dk-card" data-state="${shown}"`), state);
     assert.match(card, new RegExp(`<svg class="dk-mark" data-state="${shown}"`), state);
+    assert.match(card, new RegExp(`<h4>${title}</h4>`), state);
     assert.match(card, new RegExp(`<div class="dk-field"[^>]*data-state="${shown}" data-live="false" data-progress="0.000"`), state);
     assert.doesNotMatch(card, /data-state="running"/, state);
-    // The time keeps counting on the one-second clock, with its words; the field stays still.
-    assert.match(card, new RegExp(`<span class="dk-time"><span class="dk-so-far">${state === 'uncertain' ? 'not clear for' : 'waiting'} </span><span data-dk-live="[0-9]+">`), state);
-    if (phases[state]) assert.match(card, new RegExp(`data-phase="${phases[state]}"`), state); else assert.doesNotMatch(card, /data-phase/, 'an unclear run is neutral');
+    // The time keeps counting on the one-second clock, with its words around it; the field stays still.
+    assert.match(card, new RegExp(`<span class="dk-time"><span class="dk-so-far">${before.trim()} </span><span data-dk-live="[0-9]+">[^<]+</span>${after ? `<span class="dk-so-far">${after}</span>` : ''}</span>`), state);
+    if (state === 'uncertain') assert.doesNotMatch(card, /data-phase/, 'an unclear run is neutral'); else assert.match(card, /data-phase="blue"/, state);
   }
+  assert.equal(new Set(['queued', 'leased', 'starting'].map(state => cardRunsHTML([job({ state, thread_id: null })], '', null, true).match(/<svg class="dk-mark"[^]*?<\/svg>/)[0])).size, 3, 'three different marks');
   assert.match(cardRunsHTML([job({ state: 'uncertain', thread_id: null })], '', null, true), /<path d="M6\.3 6\.4a1\.7 1\.7 0 1 1 2\.5 1\.5/, 'a question mark, not the clock');
   const started = cardRunsHTML([job({ job: 'job_2', run: { ...ended(), status: 'started', ended_at: null } })], '', null, true, true);
   assert.match(started, /<article class="dk-card" data-state="running" data-phase="blue"/);
@@ -217,7 +220,8 @@ test('waiting runs keep Cancel and the owner\'s choice', () => {
 
 test('ages and durations are told apart: "ran 14m 00s" for a run, "21h ago" for a start', () => {
   const html = cardRunsHTML([job({ job: 'job_1', run: ended() }), job({ job: 'job_2', state: 'failed', outcome_code: 'busy', thread_id: null, updated_at: '2020-01-01T00:00:00Z' })], '', null, true);
-  assert.match(html, /<span class="dk-time">[0-9a-z]+ ago · ran 14m 00s<\/span>/);
+  assert.match(html, /<span class="dk-ran">ran 14m 00s<\/span><span class="dk-cost">0\.005 USD<\/span><span class="dk-time">[0-9a-z]+ ago<\/span>/);
+  assert.match(html, /<p class="dk-note dk-phone">ran 14m 00s · 0\.005 USD<\/p>/, 'a phone gets the run time on its own line');
   assert.match(html, /<span class="dk-time">[0-9]+[dmyh] ago<\/span>/);
 });
 
@@ -254,22 +258,21 @@ test('the board card colours its state word and shows a slim progress strip only
   assert.match(view({}), /draggable="true"[^>]*>[^]*<span data-card-state>Building<\/span><span aria-hidden="true">·<\/span><span data-card-status>Doing<\/span>/);
 });
 
-test('only one board strip moves: the selected card, else the first that is building', () => {
+test('only one board strip is drawn: the first Building card\'s, and none while a card is open', () => {
   const board = { slug: 'product', name: 'Product' }, base = { version: 3, board: 'product', body: '', events: [], status: 'doing', need: 'working', assignee: 'conn:worker' };
   const cards = [{ ...base, number: 1, title: 'One' }, { ...base, number: 2, title: 'Two' }, { ...base, number: 3, title: 'Three', need: 'idle', status: 'todo' }];
   const view = selected => boardView({ board, me: 'user:owner', deck: true, canRemove: true, bots: [], cards, selected });
-  // Only the moving card has a strip; the other Building card shows none, so nothing rests as a stray rule.
   const strips = html => html.split('<article class="card').slice(1).map(card => `${card.match(/data-card="(\d)"/)[1]}:${/dk-progress/.test(card) ? 'strip' : 'none'}`).join();
   assert.equal(strips(view(undefined)), '1:strip,2:none,3:none');
-  assert.equal(strips(view(2)), '1:none,2:strip,3:none');
+  // With a card open the motion belongs to that card's Runs: nothing moves on the board behind it.
+  assert.equal(strips(view(2)), '1:none,2:none,3:none');
 });
 
-test('the card drawer state line carries the phase colour and the progress strip', () => {
+test('the card drawer state line carries the phase colour; the drawer has no strip of its own', () => {
   const card = { number: 7, board: 'product', version: 3, title: 'Ship', body: '', events: [], status: 'doing', need: 'working', assignee: 'conn:worker' };
   const html = renderDetails(card, { deck: true, me: 'user:owner', board: { slug: 'product' }, bots: [], people: {} }, { tab: 'details' });
   assert.match(html, /<i class="deck-board-dot idle" data-phase="blue" aria-hidden="true"><\/i>Building/);
-  assert.match(html, /class="dk-progress" data-phase="blue"/);
-  assert.ok(html.indexOf('data-details-title') < html.indexOf('class="dk-progress"'), 'the strip sits under the title, so the title does not move');
+  assert.doesNotMatch(html, /dk-progress|dk-field/, 'what moves in the drawer is the running card in its Runs');
   assert.match(html, /Move to…/);
 });
 
@@ -358,7 +361,7 @@ test('the summary is a compact unoutlined list, two columns wide and one on a ph
   assert.match(css, /@media \(max-width: 699px\) \{[^]*\.dk-steps \{ grid-template-columns: minmax\(0, 1fr\); \}/);
   assert.match(css, /\.dk-summary \.dk-time \{[^}]*font-size: 15px/);
   assert.match(read('deck-pipeline.css'), /\.pl-stats \{ display: grid; grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
-  assert.match(css, /\.dk-card\[data-state="queued"\]\[data-phase\] :is\(\.dk-mark, h4\) \{ color: var\(--dk-c\); \}/);
+  assert.match(css, /\.dk-card:is\(\[data-state="queued"\], \[data-state="leased"\], \[data-state="starting"\]\)\[data-phase\] :is\(\.dk-mark, h4\) \{ color: var\(--dk-c\); \}/);
 });
 
 test('a finished step slides into the stack: its strip animates from the old front card, never under reduced motion', () => {
@@ -396,7 +399,7 @@ test('the clock counts every live time: a waiting start keeps counting while its
   } finally { Date.now = real; }
 });
 
-test('the step a pull request is waiting on is the front card, "Not started", with the finished steps behind it', () => {
+test('the step a pull request is waiting on is the front card, "Waiting to start", with the finished steps behind it', () => {
   const row = pr(102);
   row.current_step = 'merge';
   const check = row.steps.find(step => step.step === 'check');
@@ -407,12 +410,15 @@ test('the step a pull request is waiting on is the front card, "Not started", wi
   const card = html.slice(html.indexOf('<article class="dk-card"'));
   assert.match(card, /^<article class="dk-card" data-state="pending" data-phase="gold" data-step="merge"/);
   assert.match(card, /<h4>Merge into develop<\/h4>/);
-  assert.match(card, /<div class="dk-field"[^>]*data-state="pending" data-live="false" data-progress="0.000"/);
-  assert.match(card, /Not started yet: Merge into develop is next/);
-  assert.match(card, /waiting 10m 00s so far/);
+  assert.doesNotMatch(card, /dk-field/, 'a step that has not started has no field to fill');
+  assert.match(card, /<span class="dk-time"><span class="dk-so-far">waiting <\/span><span data-dk-live="600">10m 00s<\/span><\/span>/);
+  assert.match(card, /<span>Waiting to start<\/span>/);
+  assert.doesNotMatch(card, /Not started yet|waiting 10m 00s so far/, 'no invented reason, and the wait is not said twice');
   assert.match(card, /Next: Deploy: snapshot, Deploy: rollback image \+3/);
   assert.equal([...html.matchAll(/<div class="dk-strip"[^>]*data-step="([a-z_]+)"/g)].map(m => m[1]).join(), 'card,builder,pr_opened,gate,check');
-  assert.doesNotMatch(card, /data-dk-live|data-state="running"/);
+  assert.doesNotMatch(card, /data-state="running"/);
+  Object.assign(merge, { detail: 'Waiting for the deploy go' });
+  assert.match(deckHTML(row), /<span>Waiting for the deploy go<\/span>/, 'a reason shows only when the server sends one');
 });
 
 test('a strip keeps the wait before its step and the step detail on its header line; a failed card names its state', () => {
@@ -427,7 +433,7 @@ test('a strip keeps the wait before its step and the step detail on its header l
 
 test('a finished run strip shows its thread on the collapsed line, and tokens stay behind the chevron', () => {
   const html = cardRunsHTML([job({ run: ended() })], '', null, true);
-  assert.match(html, /<p class="dk-note">Thread thread-1<\/p>/);
+  assert.match(html, /<p class="dk-note">Thread <code class="run-thread-id" title="Agent thread">thread-1<\/code><\/p>/);
   assert.doesNotMatch(html.split('<div class="dk-strip-body">')[1].split('</div>')[0], /run-thread-id/, 'not repeated in the body');
   assert.match(html, /Tokens: 10 in · 2 out/);
 });
@@ -476,7 +482,7 @@ test('the pull request that moves is the one whose front step really runs', () =
   assert.equal(runsNow(waiting), false);
   assert.equal(runsNow(running), true);
   const fields = pageHTML({ prs: [waiting, running] }).match(/<div class="dk-field"[^>]*data-live="(true|false)"/g).map(field => field.includes('data-live="true"'));
-  assert.deepEqual(fields, [false, true], 'the waiting card rests; the running one sweeps');
+  assert.deepEqual(fields, [true], 'the waiting card has no field; the running one sweeps');
 });
 
 test('strips carry their phase colour on the mark, runs stack by overlapping, and the still strip is a track', () => {
@@ -501,22 +507,32 @@ test('the summary names a step that began after ready, so the headline reconcile
   assert.equal([...html.matchAll(/after ready/g)].length, 1);
 });
 
-test('an unreachable machine makes every live run "not clear": a still card, no clock, no sweeping field, controls kept', () => {
+test('an unreachable machine: a queued run waits, a picked-up, starting or started one is "not clear"; every time keeps counting', () => {
   const jobs = [job({ job: 'job_1', state: 'queued', thread_id: null }), job({ job: 'job_2', state: 'starting', thread_id: null }), job({ job: 'job_3', run: { ...ended(), status: 'started', ended_at: null } })];
-  for (const refusal of ['worker_unavailable', 'machine_unavailable']) {
+  // "No machine" and "not attested" are as unreachable as a gone worker or a switched-off machine.
+  for (const refusal of ['worker_unavailable', 'machine_unavailable', 'no_machine', 'binding_not_attested']) {
     const html = cardRunsHTML(jobs, '', { configured: true, refusal }, true, true);
-    const cards = html.split('<article class="dk-card"').slice(1);
-    assert.equal(cards.length, 3);
-    for (const card of cards) {
+    const [queued, starting, started] = html.split('<article class="dk-card"').slice(1);
+    assert.equal(html.split('<article class="dk-card"').length, 4, refusal);
+    // A queued run stays "Queued" and says what it waits for.
+    assert.match(queued, /^ data-state="queued"/, refusal);
+    assert.match(queued, /<h4>Queued<\/h4>/);
+    assert.match(queued, /Waits until the machine can be reached/);
+    assert.match(queued, /<span class="dk-so-far">queued <\/span><span data-dk-live="[0-9]+">[^<]+<\/span><span class="dk-so-far"> ago<\/span>/);
+    for (const card of [starting, started]) {
       assert.match(card, /^ data-state="unclear"/, refusal);
       assert.match(card, /<h4>Not clear<\/h4>/);
       assert.match(card, /data-live="false" data-progress="0.000"/);
-      assert.doesNotMatch(card, /data-state="running"|data-dk-live/, 'no moving field, no counting clock');
+      assert.doesNotMatch(card, /data-state="running"/, 'no pulsing mark, no sweeping field');
+      assert.match(card, /<span class="dk-so-far">started <\/span><span data-dk-live="[0-9]+">[^<]+<\/span><span class="dk-so-far"> ago<\/span>/, 'its age keeps counting');
       assert.match(card, /cannot be reached, so this run cannot be followed/);
     }
     assert.deepEqual([...html.matchAll(/data-run-cancel="(job_\d)"/g)].map(m => m[1]), ['job_1', 'job_2'], 'Cancel stays');
   }
-  // A reachable machine is unchanged.
+  // A reachable machine is unchanged, and a running card counts "so far".
+  const reachable = cardRunsHTML(jobs, '', { configured: false, refusal: null, machines: [] }, true, true);
+  assert.match(reachable, /data-state="running"/);
+  assert.match(reachable, /<span class="dk-so-far">so far <\/span><span data-dk-live="[0-9]+">/);
   assert.match(cardRunsHTML(jobs, '', { configured: true, refusal: 'active_start' }, true, true), /data-state="running"/);
   const choice = cardRunsHTML([job({ job: 'job_4', state: 'uncertain', thread_id: null })], '', { configured: true, refusal: 'worker_unavailable' }, true);
   assert.match(choice, /data-run-resolve="job_4"/);
@@ -533,4 +549,14 @@ test('failed strips keep a red mark and reason, not a red border; a finished run
 test('a pipeline strip repeats its wait on the one-line note for a phone, where the header has no room', () => {
   const html = deckHTML(pr(102));
   assert.match(html, /<span class="dk-wait">waited [0-9ms ]+<\/span>[^]*?<p class="dk-note">waited [0-9ms ]+<\/p>/);
+});
+
+test('on a phone the run time and cost leave the strip header, and the durations line up on the right', () => {
+  const phone = css.match(/@media \(max-width: 699px\) \{[^]*?\n\}/)[0];
+  assert.match(phone, /:is\(\.dk-ran, \.dk-cost\) \{ display: none; \}/);
+  assert.match(phone, /\.dk-note\.dk-phone \{ display: block;/);
+  assert.match(phone, /\.dk-strip \.dk-head \.dk-time \{ margin-left: auto; \}/);
+  assert.ok(css.indexOf('.dk-note.dk-phone { display: none; }') < css.indexOf('@media (max-width: 699px)'), 'the wide rule comes before the phone rule so the phone one wins');
+  assert.match(read('deck-pipeline.css'), /\.pl-nowrap \{ white-space: nowrap; \}/);
+  assert.match(prHTML(pr(102)), /<span class="pl-nowrap">[0-9ms ]+<\/span>/, 'the slowest step\'s duration does not break inside itself');
 });

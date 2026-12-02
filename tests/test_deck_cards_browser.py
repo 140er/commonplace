@@ -33,7 +33,35 @@ JOBS = [
     {**JOB, "job": "job_l", "state": "leased"},
     {**JOB, "job": "job_s", "state": "starting"},
     {**JOB, "job": "job_u", "state": "uncertain"},
-    {**JOB, "job": "job_x", "state": "starting", "unreachable": True},
+    {**JOB, "job": "job_x", "state": "starting", "unreachable": "worker_unavailable"},
+    {**JOB, "job": "job_n", "state": "queued", "unreachable": "no_machine"},
+    {
+        **JOB,
+        "job": "job_b",
+        "state": "started",
+        "unreachable": "binding_not_attested",
+        "run": {"status": "started", "started_at": "2026-11-11T09:58:00Z", "ended_at": None},
+    },
+    {
+        **JOB,
+        "job": "job_e",
+        # A run going on the same card, so this finished one is a strip behind it.
+        "with": {
+            **JOB,
+            "job": "job_w",
+            "state": "started",
+            "run": {"status": "started", "started_at": "2026-11-11T09:59:00Z", "ended_at": None},
+        },
+        "state": "started",
+        "thread_id": "thread-9",
+        "run": {
+            "status": "errored",
+            "started_at": "2026-11-11T09:55:00Z",
+            "ended_at": "2026-11-11T09:58:41Z",
+            "cost_micros": 320000,
+            "currency": "USD",
+        },
+    },
     {
         **JOB,
         "job": "job_r",
@@ -47,13 +75,13 @@ JOBS = [
 def mount(page, motion):
     html = "<!doctype html><html data-ui='deck'><meta name='viewport' content='width=device-width,initial-scale=1'>"
     html += "".join(f'<link rel="stylesheet" href="/app/{name}.css">' for name in STYLES)
-    html += """<body><div id="root" style="width:480px;padding:16px"></div><script type="module">
+    html += """<body><div id="root" style="max-width:480px;width:100%;box-sizing:border-box;padding:16px"></div><script type="module">
       import { cardRunsHTML, liveJobs } from '/app/cardruns.js';
       import { startFields } from '/app/deck-cards.js';
       const root = document.querySelector('#root');
       const jobs = JOBS;
       // One section per job, so each field is read on its own; the started run counts as being worked on.
-      root.innerHTML = jobs.map(job => `<section class="card-runs" data-job="${job.job}">${cardRunsHTML([job], '', job.unreachable ? { configured: true, refusal: 'worker_unavailable' } : null, true, true)}</section>`).join('');
+      root.innerHTML = jobs.map(job => `<section class="card-runs" data-job="${job.job}">${cardRunsHTML(job.with ? [job, job.with] : [job], '', job.unreachable ? { configured: true, refusal: job.unreachable } : null, true, true)}</section>`).join('');
       startFields(root);
       await document.fonts.ready;
       window.ready = true;
@@ -79,7 +107,7 @@ def mount(page, motion):
 
 
 # Per section: how many dots are lit (alpha well above the unlit grid) and what the mark animates.
-DRAWN = """() => [...document.querySelectorAll('[data-job]')].map(section => {
+DRAWN = """() => [...document.querySelectorAll('[data-job]')].filter(section => section.querySelector('.dk-field canvas')).map(section => {
   const canvas = section.querySelector('.dk-field canvas');
   const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
   let lit = 0, dim = 0; for (let i = 3; i < data.length; i += 4) { if (data[i] > 80) lit++; else if (data[i] > 30) dim++; }
@@ -105,24 +133,25 @@ def test_only_a_started_run_lights_its_field_and_pulses_its_mark(pw, motion):
     try:
         mount(page, motion)
         rows = {row["job"]: row for row in page.evaluate(DRAWN)}
-        for waiting in ("job_q", "job_l", "job_s", "job_u"):
+        marks = {
+            "job_q": "queued",
+            "job_l": "leased",
+            "job_s": "starting",
+            "job_u": "unclear",
+            "job_n": "queued",
+        }
+        for waiting in marks:
             row = rows[waiting]
             assert row["size"] > 0
             assert row["lit"] == 0, row  # an empty field: nothing is lit, so it cannot read as done
             assert row["dim"] > 0, row  # but its grid of dots is visible, not an empty well
-            assert (
-                row["markState"] == ("unclear" if waiting == "job_u" else "queued")
-                and row["pulse"] == "none"
-            ), row
+            assert row["markState"] == marks[waiting] and row["pulse"] == "none", row
             assert row["live"] == "false", row
-        # A machine that cannot be reached: the run is "not clear", drawn still and empty.
-        lost = rows["job_x"]
-        assert (
-            lost["lit"] == 0
-            and lost["markState"] == "unclear"
-            and lost["live"] == "false"
-            and lost["pulse"] == "none"
-        ), lost
+        # A machine that cannot be reached: a run it had started is "not clear", drawn still and empty.
+        for name in ("job_x", "job_b"):
+            lost = rows[name]
+            assert lost["lit"] == 0 and lost["markState"] == "unclear", lost
+            assert lost["live"] == "false" and lost["pulse"] == "none", lost
         running = rows["job_r"]
         # Moving, the band lights dots; under reduced motion the field rests as an even row of faint dots, with no band.
         assert (running["lit"] == 0) == (motion == "reduce"), running
@@ -148,6 +177,49 @@ def test_a_live_field_changes_between_frames_and_a_waiting_one_does_not(pw):
             }"""
         )
         changed = [a != b for a, b in zip(first, second)]
-        assert changed == [False, False, False, False, False, True], changed
+        assert changed == [False] * 7 + [True, True], changed
+    finally:
+        browser.close()
+
+
+def test_a_phone_keeps_the_title_of_a_failed_run_strip_and_moves_its_numbers_to_a_line(pw):
+    browser = pw.chromium.launch(executable_path=shutil.which("google-chrome"))
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    try:
+        mount(page, "no-preference")
+        shown = page.evaluate(
+            """() => { const strip = document.querySelector('[data-job="job_e"] .dk-strip');
+              const display = selector => getComputedStyle(strip.querySelector(selector)).display;
+              const title = strip.querySelector('h4');
+              return { clipped: title.scrollWidth > title.clientWidth, title: title.textContent, ran: display('.dk-ran'), cost: display('.dk-cost'),
+                phone: display('.dk-phone'), phoneText: strip.querySelector('.dk-phone').textContent,
+                time: strip.querySelector('.dk-time').getBoundingClientRect().right - strip.getBoundingClientRect().right };
+            }"""
+        )
+        assert shown["title"] == "Ended with an error" and not shown["clipped"], shown
+        assert shown["ran"] == "none" and shown["cost"] == "none" and shown["phone"] == "block", (
+            shown
+        )
+        assert shown["phoneText"] == "ran 3m 41s · 0.32 USD", shown
+        assert -40 <= shown["time"] <= 0, (
+            shown
+        )  # the age sits at the right edge, before the chevron
+    finally:
+        browser.close()
+
+
+def test_a_wide_screen_keeps_the_run_time_and_cost_in_the_header_and_hides_the_phone_line(pw):
+    browser = pw.chromium.launch(executable_path=shutil.which("google-chrome"))
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    try:
+        mount(page, "no-preference")
+        shown = page.evaluate(
+            """() => { const strip = document.querySelector('[data-job="job_e"] .dk-strip');
+              const display = selector => getComputedStyle(strip.querySelector(selector)).display;
+              return { ran: display('.dk-ran'), cost: display('.dk-cost'), phone: display('.dk-phone') }; }"""
+        )
+        assert shown["phone"] == "none" and shown["ran"] != "none" and shown["cost"] != "none", (
+            shown
+        )
     finally:
         browser.close()
