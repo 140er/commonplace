@@ -117,6 +117,14 @@ DRAWN = """() => [...document.querySelectorAll('[data-job]')].filter(section => 
 })"""
 
 
+# The marks of every live card: which mark it wears, whether it animates, and whether it carries a field at all.
+MARKS = """() => [...document.querySelectorAll('[data-job]')].map(section => {
+  const mark = section.querySelector('.dk-card .dk-mark');
+  return mark ? { job: section.dataset.job, markState: mark.dataset.state, field: !!section.querySelector('.dk-field'),
+    pulse: [...mark.querySelectorAll('*')].map(el => getComputedStyle(el).animationName).find(name => name !== 'none') || 'none' } : null;
+}).filter(Boolean)"""
+
+
 @pytest.fixture(scope="module")
 def pw():
     sync = pytest.importorskip("playwright.sync_api")
@@ -127,43 +135,45 @@ def pw():
 
 
 @pytest.mark.parametrize("motion", ["no-preference", "reduce"])
-def test_only_a_started_run_lights_its_field_and_pulses_its_mark(pw, motion):
+def test_only_a_started_run_has_a_field_and_no_mark_pulses(pw, motion):
     browser = pw.chromium.launch(executable_path=shutil.which("google-chrome"))
     page = browser.new_page(viewport={"width": 600, "height": 900}, reduced_motion=motion)
     try:
         mount(page, motion)
-        rows = {row["job"]: row for row in page.evaluate(DRAWN)}
-        marks = {
+        marks = {row["job"]: row for row in page.evaluate(MARKS)}
+        expected = {
             "job_q": "queued",
             "job_l": "leased",
             "job_s": "starting",
             "job_u": "unclear",
-            "job_n": "queued",
+            "job_n": "queued",  # queued on an unreachable machine stays queued
+            "job_x": "unclear",
+            "job_b": "unclear",
         }
-        for waiting in marks:
-            row = rows[waiting]
-            assert row["size"] > 0
-            assert row["lit"] == 0, row  # an empty field: nothing is lit, so it cannot read as done
-            assert row["dim"] > 0, row  # but its grid of dots is visible, not an empty well
-            assert row["markState"] == marks[waiting] and row["pulse"] == "none", row
-            assert row["live"] == "false", row
-        # A machine that cannot be reached: a run it had started is "not clear", drawn still and empty.
-        for name in ("job_x", "job_b"):
-            lost = rows[name]
-            assert lost["lit"] == 0 and lost["markState"] == "unclear", lost
-            assert lost["live"] == "false" and lost["pulse"] == "none", lost
+        for name, state in expected.items():
+            # The header time and the log line say it: a waiting or unclear run has no empty field, and its mark holds still.
+            assert marks[name]["markState"] == state and marks[name]["pulse"] == "none", marks[name]
+            assert marks[name]["field"] is False, marks[name]
+        for name in (
+            "job_r",
+            "job_e",
+        ):  # job_e's section also holds a running run above its failed strip
+            assert marks[name]["markState"] == "running" and marks[name]["field"] is True, marks[
+                name
+            ]
+            assert marks[name]["pulse"] == "none", marks[
+                name
+            ]  # one motion per card: the field sweeps, the mark is a still dot
+        rows = {row["job"]: row for row in page.evaluate(DRAWN)}
         running = rows["job_r"]
         # Moving, the band lights dots; under reduced motion the field rests as an even row of faint dots, with no band.
         assert (running["lit"] == 0) == (motion == "reduce"), running
         assert running["dim"] > 0, running  # at rest the dots show under reduced motion too
-        assert running["markState"] == "running", running
-        assert running["pulse"] == ("none" if motion == "reduce" else "dk-pulse"), running
-        assert running["live"] == "true"
     finally:
         browser.close()
 
 
-def test_a_live_field_changes_between_frames_and_a_waiting_one_does_not(pw):
+def test_a_running_field_changes_between_frames(pw):
     browser = pw.chromium.launch(executable_path=shutil.which("google-chrome"))
     page = browser.new_page(viewport={"width": 600, "height": 900})
     try:
@@ -177,7 +187,9 @@ def test_a_live_field_changes_between_frames_and_a_waiting_one_does_not(pw):
             }"""
         )
         changed = [a != b for a, b in zip(first, second)]
-        assert changed == [False] * 7 + [True, True], changed
+        assert changed == [True, True], (
+            changed
+        )  # only the two running cards carry a field, and both sweep
     finally:
         browser.close()
 

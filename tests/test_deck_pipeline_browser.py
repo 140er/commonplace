@@ -278,7 +278,7 @@ def test_the_summary_card_lists_every_step_on_the_phone(pw):
 
 
 def test_reduced_motion_draws_the_field_still(pw):
-    for motion, expected in (("reduce", "none"), ("no-preference", "dk-pulse")):
+    for motion in ("reduce", "no-preference"):
         browser, page = browser_page(pw, 1280, reduced_motion=motion)
         try:
             mount(page, FIXTURE)
@@ -286,8 +286,15 @@ def test_reduced_motion_draws_the_field_still(pw):
                 """() => [...document.querySelectorAll('.dk-mark[data-state="running"] circle:last-child')]
                   .map(el => getComputedStyle(el).animationName)"""
             )
-            # Two pull requests run in the fixture: only the first moves, the second rests.
-            assert names and names[0] == expected and set(names[1:]) <= {"none"}, (motion, names)
+            # One motion per card: the field sweeps (for the first of the two running pull requests only), the mark is a still dot.
+            assert names and set(names) == {"none"}, (motion, names)
+            live = page.evaluate(
+                "[...document.querySelectorAll('.dk-field')].map(f => f.dataset.live)"
+            )
+            assert live == ["true", "false"], (
+                motion,
+                live,
+            )
             painted = page.evaluate(
                 """() => { const c = document.querySelector('.dk-field canvas'); if (!c || !c.width) return false;
                   const data = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
@@ -424,15 +431,27 @@ def test_a_phone_puts_the_wait_on_the_strip_note_so_the_step_name_keeps_the_widt
             """() => ({
               wait: [...document.querySelectorAll('.pl-pr:first-of-type .dk-layer .dk-wait')].map(el => getComputedStyle(el).display),
               note: [...document.querySelectorAll('.pl-pr:first-of-type .dk-layer .dk-note')].map(el => getComputedStyle(el).display),
-              range: [...document.querySelectorAll('.pl-pr:first-of-type .dk-layer .dk-range')].map(el => getComputedStyle(el).display),
+              range: document.querySelectorAll('.pl-pr:first-of-type .dk-layer .dk-range').length,
               clipped: [...document.querySelectorAll('.pl-pr:first-of-type .dk-layer[data-depth="1"] h4')].map(el => el.scrollWidth > el.clientWidth),
             })"""
         )
         assert shown["wait"] and set(shown["wait"]) == {"none"}, shown
         assert shown["note"] and set(shown["note"]) == {"block"}, shown
-        assert shown["range"] and set(shown["range"]) == {"none"}, shown
+        assert shown["range"] == 0, shown  # the clock range stays in "All steps and waits"
         assert not any(shown["clipped"]), shown  # the nearest strip's name is not cut off
         assert page.evaluate("document.documentElement.scrollWidth") == 390
+    finally:
+        browser.close()
+
+
+def test_a_wait_shows_only_where_it_differs_from_the_strip_ahead(pw):
+    browser, page = browser_page(pw, 1280)
+    try:
+        mount(page, FIXTURE)
+        waits = page.evaluate(
+            "[...document.querySelectorAll('.pl-pr:first-of-type .dk-layer .dk-wait')].map(el => el.textContent)"
+        )
+        assert len(waits) == len(set(waits)), waits
     finally:
         browser.close()
 

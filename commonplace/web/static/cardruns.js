@@ -75,6 +75,12 @@ const START_REFUSALS = {
   use_orch_card_start: "This project starts agents from its bot setup. Only a signed-in workspace owner can start one from the card.",
   not_configured: "This project has no bot setup. Choose a machine, project and topic.",
 };
+// The Deck look says the problem once and lets the link say where to go (the Classic look keeps its longer sentences).
+const DECK_REFUSALS = {
+  no_machine: "No runner machine is set up, so a bot cannot run this card yet.",
+  machine_unavailable: "The machine this project starts agents on is switched off, removed or not attested.",
+  worker_unavailable: "The machine's worker connection is not available.",
+};
 // Where the person goes for the one working next step of a refusal.
 const ADD_LINK = ["#/compute", "Open Add a machine"], ADMIN_LINK = ["#/admin", "Open Admin > Runner machines"];
 const START_LINKS = { no_machine: ADMIN_LINK, setup_waiting: ADD_LINK, setup_unfinished: ADD_LINK, setup_only: ADD_LINK, machine_unavailable: ADMIN_LINK, binding_not_attested: ADMIN_LINK, not_writable: ADMIN_LINK, outside_worker_wing: ADMIN_LINK, worker_unavailable: ADMIN_LINK };
@@ -98,7 +104,9 @@ function startHTML(start, jobs) {
     const href = link?.[0] === '#/compute' && globalThis.document?.documentElement?.dataset?.ui === 'deck' ? '#/compute/management' : link?.[0];
     return `<p class="run-start-why" data-run-start-why>${e(text)}${link ? ` <a href="${e(href)}" data-run-start-link>${e(link[1])}</a>` : ""}</p>`;
   };
-  if (start.refusal) return why(START_REFUSALS[start.refusal] || "An agent cannot be started on this card right now.", START_LINKS[start.refusal]);
+  const deck = globalThis.document?.documentElement?.dataset?.ui === "deck";
+  if (start.refusal) return why((deck && DECK_REFUSALS[start.refusal]) || START_REFUSALS[start.refusal] || "An agent cannot be started on this card right now.", START_LINKS[start.refusal]);
+  if (jobs.some((job) => job.state === "uncertain")) return why("Say above whether it started.");
   if (jobs.some((job) => ACTIVE.includes(job.state))) return why(START_REFUSALS.active_start);
   const button = `<button class="btn sm" type="submit">Start agent</button>`;
   if (start.configured) {
@@ -183,8 +191,9 @@ function runHTML(job) {
 
 // One quiet line: where it ran and the thread it started. The age is said once, in the header or the "Ended" line.
 const metaLine = ({ machine }, job, withThread = true, withMachine = true) => {
-  const thread = withThread && job.thread_id ? ` · <code class="run-thread-id" title="Agent thread">${e(job.thread_id)}</code>` : "";
-  const text = `${withMachine ? machine : ""}${thread}`.replace(/^ · /, "");
+  const place = withMachine ? machine.replace(/^ · /, "") : "";
+  const thread = withThread && job.thread_id ? `Thread <code class="run-thread-id" title="Agent thread">${e(job.thread_id)}</code>` : "";
+  const text = [place, thread].filter(Boolean).join(' <span class="run-sep" aria-hidden="true">·</span> ');
   return text ? `<p class="run-line">${text}</p>` : "";
 };
 
@@ -221,7 +230,7 @@ export const livePhase = (card) => (card?.need === "checks" ? "pink" : "blue");
 const LIVE = {
   queued: { title: "Queued", before: "queued", after: "ago", state: "queued" },
   leased: { title: "Picked up", before: "picked up", after: "ago", state: "leased" },
-  starting: { title: "Starting", before: "started", after: "ago", state: "starting" },
+  starting: { title: "Starting", before: "starting for", after: "", state: "starting" },
   started: { title: "Running", before: "so far", after: "", state: "running" },
   uncertain: { title: "Not clear", before: "not clear for", after: "", state: "unclear" },
 };
@@ -237,13 +246,13 @@ function liveRunHTML(job, { unreachable = false, phase = "blue" } = {}) {
   // A started run says where it started in its log line, so its meta line carries only the thread.
   const body = `${metaLine(parts, job, true, !running)}${reason}${runLedgerHTML(job, true)}${cancel}${resolve}`;
   const uncertain = job.state === "uncertain";
-  const before = lost ? (uncertain ? "not clear for" : job.state === "started" ? "started" : kind.before) : kind.before;
+  const before = lost ? (uncertain ? "not clear for" : job.state === "started" || job.state === "starting" ? "started" : kind.before) : kind.before;
   const after = lost ? (uncertain ? "" : "ago") : kind.after;
   const log = running ? (job.machine_label ? `Started on ${job.machine_label}` : "Started") : queuedOnLost ? "Waits until the machine can be reached" : lost && job.state !== "uncertain" ? "The machine cannot be reached, so this run cannot be followed" : words;
   const card = cardHTML({
     state: lost ? "unclear" : running ? "running" : kind.state, phase: lost ? "" : phase, title: lost ? "Not clear" : kind.title,
     time: sofar == null ? "" : duration(sofar), live: sofar, liveLabel: before, liveSuffix: after,
-    stamp: clock(job.run?.started_at || job.updated_at), log, progress: running ? null : 0, body,
+    stamp: clock(job.run?.started_at || job.updated_at), log, field: running, progress: running ? null : 0, body,
     label: `${lost ? "Not clear" : kind.title}: ${words}`,
   });
   return `<li data-run="${e(job.job)}" data-state="${e(job.state)}">${card}</li>`;
@@ -253,20 +262,23 @@ function liveRunHTML(job, { unreachable = false, phase = "blue" } = {}) {
 const spanOf = (job) => seconds(job.run?.started_at, job.run?.ended_at);
 const headTime = (job) => (spanOf(job) == null ? ago(job.updated_at) : ago(job.run.ended_at) || ago(job.updated_at));
 const ranWords = (job) => (spanOf(job) == null ? "" : `ran ${duration(spanOf(job))}`);
-// The one-line reason of a run that did not go well, shown on its strip so it reads at a glance.
-const noteOf = (job) => unreported(job) ? "Started, and nothing more was reported" : outcomeWords(job.outcome_code) || (endOf(job) === "fail" ? "The run reported an error before it ended." : "");
+// The one-line reason of a run that did not go well, shown on its strip so it reads at a glance. An error that reported no reason
+// gives "", and the strip says so quietly instead of printing a generic red sentence.
+const noteOf = (job) => unreported(job) ? "Started, and nothing more was reported" : outcomeWords(job.outcome_code);
 const finishedTitle = (job) => unreported(job) ? "No end reported" : titleOf(job);
 
 function finishedRunHTML(job, depth, opened = new Set()) {
-  // The strip's one line under its header: why it went badly, else the thread it ran in (as code). Tokens stay behind the chevron.
-  // On a phone "ran ..." and the cost move to a line of their own, so the title keeps the header.
-  const parts = runParts(job), why = endOf(job) === "pass" ? "" : noteOf(job);
+  // The strip's lines under its header: why it went badly (red only for a real reason; a quiet "No reason reported" with the log link
+  // otherwise), then the thread it ran in, as code. Tokens stay behind the chevron. On a phone "ran ..." and the cost take a line of their own.
+  const parts = runParts(job), failed = endOf(job) === "fail", why = endOf(job) === "pass" ? "" : noteOf(job);
+  const logRef = job.state === "started" && typeof job.run?.log_ref === "string" && /^https?:\/\/[^\s]+$/i.test(job.run.log_ref) ? job.run.log_ref : "";
+  const quiet = failed && !why ? `No reason reported${logRef ? ` · <a href="${e(logRef)}" target="_blank" rel="noopener noreferrer">Log</a>` : ""}` : "";
   const thread = job.thread_id ? `Thread <code class="run-thread-id" title="Agent thread">${e(job.thread_id)}</code>` : "";
   const cost = job.state === "started" ? costAmount(job.run) : "", ran = ranWords(job);
-  const body = `${metaLine(parts, job, !(why || thread))}${why ? "" : parts.reason}${runLedgerHTML(job, true)}`;
+  const body = `${metaLine(parts, job, false)}${why ? "" : parts.reason}${runLedgerHTML(job, true)}`;
   const strip = stripHTML({
     state: endOf(job), phase: "", title: finishedTitle(job), time: unreported(job) ? ago(job.run?.started_at || job.updated_at) : headTime(job),
-    ran, cost, note: why, noteHTML: why ? "" : thread, phoneNote: [ran, cost].filter(Boolean).join(" · "), body, open: opened.has(job.job),
+    ran, cost, note: why, noteHTML: quiet, quiet: !!quiet, threadHTML: thread, phoneNote: [ran, cost].filter(Boolean).join(" · "), body, open: opened.has(job.job),
   });
   return `<li data-run="${e(job.job)}" data-state="${e(job.state)}" data-depth="${depth}">${strip}</li>`;
 }

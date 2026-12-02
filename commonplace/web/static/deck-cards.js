@@ -48,7 +48,7 @@ const timeHTML = (text, live, label = '', suffix = '') => live != null ? `<span 
  * The progress field: a grid of dots in the phase colour. `live` fields move (a calm wave); the others are
  * drawn once. `progress` (0 to 1) fills the grid up to that point; without it a live field travels along.
  */
-export const fieldHTML = ({ phase = '', state = 'running', live = state === 'running', progress = null, slim = false } = {}) => `<div class="dk-field${slim ? ' dk-field-slim' : ''}"${phaseAttr(phase)} data-state="${e(state)}" data-live="${live}"${progress != null ? ` data-progress="${Math.min(1, Math.max(0, progress)).toFixed(3)}"` : ''} aria-hidden="true"><canvas></canvas></div>`;
+export const fieldHTML = ({ phase = '', state = 'running', live = state === 'running', progress = null, slim = false, seed = 0 } = {}) => `<div class="dk-field${slim ? ' dk-field-slim' : ''}"${phaseAttr(phase)} data-state="${e(state)}" data-live="${live}"${seed ? ` data-seed="${Math.floor(seed)}"` : ''}${progress != null ? ` data-progress="${Math.min(1, Math.max(0, progress)).toFixed(3)}"` : ''} aria-hidden="true"><canvas></canvas></div>`;
 const logHTML = (stamp, text) => text ? `<p class="dk-log">${stamp ? `<time>${e(stamp)}</time> ` : ''}<span>${e(text)}</span></p>` : '';
 
 /**
@@ -62,12 +62,12 @@ export function cardHTML({ state = 'running', phase = '', title, time = '', live
   return `<article class="dk-card" data-state="${e(state)}"${phaseAttr(phase)}${rest ? ' data-rest' : ''}${attrs} aria-label="${e(words)}"><header class="dk-head">${markHTML(state)}<h4>${e(title)}</h4>${timeHTML(time, live, liveLabel, liveSuffix)}</header>${field ? fieldHTML({ phase, state, progress, live: rest ? false : state === 'running' }) : ''}${logHTML(stamp, log)}${meta ? `<p class="dk-meta">${meta}</p>` : ''}${body}</article>`;
 }
 /** The header strip of a finished item. With a `body` it opens to show it; without one it is plain. */
-export function stripHTML({ state = 'pass', phase = '', title, time = '', wait = '', range = '', link = '', detail = '', ran = '', cost = '', note = '', noteHTML = '', phoneNote = '', body = '', open = false, attrs = '' }) {
+export function stripHTML({ state = 'pass', phase = '', title, time = '', wait = '', range = '', link = '', detail = '', ran = '', cost = '', note = '', noteHTML = '', quiet = false, threadHTML = '', phoneNote = '', body = '', open = false, attrs = '' }) {
   // `range` is the muted start-end clock of the item (hidden on a phone, where the header has no room for it).
   const head = `${markHTML(state)}<h4>${e(title)}</h4>${link ? `<span class="dk-link">${link}</span>` : ''}${detail ? `<span class="dk-detail">${e(detail)}</span>` : ''}${wait ? `<span class="dk-wait">${e(wait)}</span>` : ''}${range ? `<span class="dk-range">${e(range)}</span>` : ''}${ran ? `<span class="dk-ran">${e(ran)}</span>` : ''}${cost ? `<span class="dk-cost">${e(cost)}</span>` : ''}${timeHTML(time)}`;
   // A `note` is one truncated line under the header, so the reason shows without opening the strip.
   // `phoneNote` is the same facts for a phone, where the header has no room for them ("ran 3m 41s · 0.32 USD").
-  const line = (noteHTML || note ? `<p class="dk-note">${noteHTML || e(note)}</p>` : '') + (phoneNote ? `<p class="dk-note dk-phone">${e(phoneNote)}</p>` : '');
+  const line = (noteHTML || note ? `<p class="dk-note${quiet ? ' dk-quiet' : ''}">${noteHTML || e(note)}</p>` : '') + (threadHTML ? `<p class="dk-note dk-thread">${threadHTML}</p>` : '') + (phoneNote ? `<p class="dk-note dk-phone">${e(phoneNote)}</p>` : '');
   return body ? `<details class="dk-strip" data-state="${e(state)}"${phaseAttr(phase)}${open ? ' open' : ''}${attrs}><summary><span class="dk-head">${head}</span>${line}</summary><div class="dk-strip-body">${body}</div></details>`
     : `<div class="dk-strip" data-state="${e(state)}"${phaseAttr(phase)}${attrs}><div class="dk-head">${head}</div>${line}</div>`;
 }
@@ -96,14 +96,15 @@ export function summaryHTML({ state = 'pass', phase = 'green', title, total = ''
   return `<article class="dk-card dk-summary" data-state="${e(state)}"${phaseAttr(phase)}${attrs} aria-label="${e(`${title}${total ? `, ${total}` : ''}`)}"><header class="dk-head">${markHTML(state)}<h4>${e(title)}</h4>${timeHTML(total)}</header>${steps.length ? `<ul class="dk-steps">${steps.map(chip).join('')}</ul>` : ''}${logHTML(stamp, log)}</article>`;
 }
 /** A compact progress strip: a slim field with the phase word beside it. Used on board cards and in the drawer. */
-export const progressHTML = ({ phase, label, state = 'running', progress = null, live = state === 'running' }) => `<div class="dk-progress"${phaseAttr(phase)} role="img" aria-label="${e(label)}">${fieldHTML({ phase, state, progress, live, slim: true })}</div>`;
+export const progressHTML = ({ phase, label, state = 'running', progress = null, live = state === 'running', seed = 0 }) => `<div class="dk-progress"${phaseAttr(phase)} role="img" aria-label="${e(label)}">${fieldHTML({ phase, state, progress, live, slim: true, seed })}</div>`;
 
 // ── Motion: the progress fields and the live durations ──
 const STEP = 7, SLIM_STEP = 4;
 // A small stable hash so the same dot always gets the same particle behaviour.
 const hash = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
-function drawField(canvas, t, reduced) {
+function drawField(canvas, time, reduced) {
   const field = canvas.parentElement, win = canvas.ownerDocument.defaultView;
+  const t = time + (Number(field.dataset.seed) || 0) * 1.7;  // each seeded field starts at its own point of the wave
   const width = Math.round(field.clientWidth), height = Math.round(field.clientHeight);
   if (!width || !height) return false;
   const ratio = Math.min(2, win.devicePixelRatio || 1);
@@ -132,7 +133,7 @@ function drawField(canvas, t, reduced) {
     for (let r = 0; r < rows; r++) {
       const seed = c * 53 + r * 17;
       const wave = live ? 0.5 + 0.5 * Math.sin(c * 0.32 - t * 2.1 + r * 0.55) : 0.55;
-      let alpha = slim ? 0.18 : 0.22, radius = slim ? 1 : 0.8, lift = 0;
+      let alpha = slim ? 0.3 : 0.22, radius = slim ? 1.2 : 0.8, lift = 0;
       if (state === 'running' && progress === null && !resting) {
         const near = Math.exp(-(((x - edge) / 0.16) ** 2));
         alpha += near * (0.25 + 0.6 * wave); radius += near * 0.5; lift = live ? Math.sin(c * 0.3 - t * 2.1) * near * 1.4 : 0;

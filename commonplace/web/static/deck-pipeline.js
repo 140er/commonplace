@@ -88,12 +88,14 @@ function stepMeta(step, pr) {
 }
 // The steps that happened, in flow order; a step that was skipped or never started is not a card.
 const happened = pr => pr.steps.filter(step => step.present && step.state !== 'skipped');
-const rangeOf = step => { const from = clock(step.start), to = clock(step.end); return from && to && from !== to ? `${from}–${to}` : from; };
-// A strip carries what the old block showed: how long the step waited before it, when it ran, the link and its one-line detail.
-// (Strips overlap, so on a wide screen everything sits on the header line; on a phone the wait moves to the one-line note under it, so the
-// step name keeps the width.)
+// A strip keeps what matters on one line: mark, name, link, the step's detail and its duration. The wait before the step shows only where it
+// differs from the strip ahead of it (a column of "waited 10s" is noise), quietly; the clock range stays in "All steps and waits".
+// (Strips overlap, so on a wide screen everything sits on the header line; on a phone the wait moves to the one-line note under it.)
 const waitOf = step => step.wait && !step.wait.overlap && step.wait.seconds >= 5 ? `waited ${duration(step.wait.seconds)}` : '';
-const stripOf = step => stripHTML({ state: stepState(step), phase: stepPhase(step), title: step.label, time: duration(step.duration), wait: waitOf(step), note: waitOf(step), range: rangeOf(step), detail: step.detail || '', link: linkHTML(step), attrs: ` data-step="${e(step.step)}"` });
+const stripOf = (step, index, list) => {
+  const wait = waitOf(step), before = index > 0 ? waitOf(list[index - 1]) : '', shown = wait && wait !== before ? wait : '';
+  return stripHTML({ state: stepState(step), phase: stepPhase(step), title: step.label, time: duration(step.duration), wait: shown, note: shown, detail: step.detail || '', link: linkHTML(step), attrs: ` data-step="${e(step.step)}"` });
+};
 // The headline is the lead time up to a healthy deploy; a step that began after that (the backup proof) is named so the numbers reconcile.
 const afterReady = (step, lead) => lead?.to && step.start && Date.parse(step.start) >= Date.parse(lead.to) ? 'after ready' : '';
 const summaryOf = (pr, steps) => {
@@ -136,8 +138,8 @@ export function deckHTML(pr, { moving = true, earlier = false } = {}) {
   });
   // Only the nearest steps stack behind the card; the older ones open in place under "N earlier steps" (like a card's earlier runs).
   const older = before.slice(0, Math.max(0, before.length - VISIBLE_STRIPS)), near = before.slice(older.length);
-  const fold = older.length ? `<details class="dk-earlier"${earlier ? ' open' : ''}><summary>${older.length} earlier ${older.length === 1 ? 'step' : 'steps'}</summary><div class="dk-earlier-list">${older.map(stripOf).join('')}</div></details>` : '';
-  return fold + stackHTML({ strips: near.map(stripOf), front, label, key });
+  const fold = older.length ? `<details class="dk-earlier"${earlier ? ' open' : ''}><summary>${older.length} earlier ${older.length === 1 ? 'step' : 'steps'}</summary><div class="dk-earlier-list">${older.map((step, index) => stripOf(step, index, older)).join('')}</div></details>` : '';
+  return fold + stackHTML({ strips: near.map((step, index) => stripOf(step, index, near)), front, label, key });
 }
 // What is left, at a glance: the next two steps and how many more follow.
 function nextHTML(active, pr) {

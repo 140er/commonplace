@@ -337,7 +337,8 @@ FRAMES = """async frames => {
 }"""
 
 
-def test_only_the_first_building_card_shows_a_strip_and_it_moves(browser):
+def test_a_strip_goes_to_the_building_card_a_bot_works_on_not_to_the_first_in_the_list(browser):
+    # Three Building cards: card 3 and 7 are held by a bot, card 6 (listed between them) by a person.
     cards = [
         *CARDS,
         {
@@ -347,6 +348,7 @@ def test_only_the_first_building_card_shows_a_strip_and_it_moves(browser):
             "status": "doing",
             "need": "working",
             "ask": None,
+            "assignee": "user:owner",
         },
         {
             **CARD,
@@ -355,24 +357,23 @@ def test_only_the_first_building_card_shows_a_strip_and_it_moves(browser):
             "status": "doing",
             "need": "working",
             "ask": None,
+            "assignee": "conn:other",
         },
     ]
     page = browser.new_page(viewport={"width": 1440, "height": 900})
     try:
         open_board(page, cards=cards)
         before, after, live, widths = page.evaluate(FRAMES, 30)
-        # One strip on the whole board, on the first Building card; the other Building cards show none (no stray rule).
-        assert live == ["true"] and len(widths) == 1, live
-        assert page.locator(".deck-board .card .dk-progress").count() == 1
+        assert live == ["true", "true"] and len(widths) == 2, live
         assert page.locator('.card[data-card="3"] .dk-progress').count() == 1
-        assert (
-            page.locator(
-                '.card[data-card="6"] .dk-progress, .card[data-card="7"] .dk-progress'
-            ).count()
-            == 0
+        assert page.locator('.card[data-card="7"] .dk-progress').count() == 1
+        assert page.locator('.card[data-card="6"] .dk-progress').count() == 0, (
+            "held by a person: no strip"
         )
-        assert before[0] != after[0], "the strip changes between frames"
-        assert any(int(v) > 0 for v in after[0].split(",")[3::4]), "and it is drawn"
+        assert before[0] != after[0] and before[1] != after[1], "the strips move"
+        assert after[0] != after[1], "and not in step with each other"
+        for strip in after:
+            assert any(int(v) > 0 for v in strip.split(",")[3::4]), "and they are drawn"
     finally:
         page.close()
 
