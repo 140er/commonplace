@@ -278,7 +278,7 @@ function finishedRunHTML(job, depth, opened = new Set()) {
   const body = `${metaLine(parts, job, false)}${why ? "" : parts.reason}${runLedgerHTML(job, true)}`;
   const strip = stripHTML({
     state: endOf(job), phase: "", title: finishedTitle(job), time: unreported(job) ? ago(job.run?.started_at || job.updated_at) : headTime(job),
-    ran, cost, note: why, noteHTML: quiet, quiet: !!quiet, threadHTML: thread, phoneNote: [ran, cost].filter(Boolean).join(" · "), body, open: opened.has(job.job),
+    note: why, noteHTML: quiet, quiet: !!quiet, threadHTML: thread, figures: [ran, cost ? `cost ${cost}` : ""].filter(Boolean).join(" · "), body, open: opened.has(job.job),
   });
   return `<li data-run="${e(job.job)}" data-state="${e(job.state)}" data-depth="${depth}">${strip}</li>`;
 }

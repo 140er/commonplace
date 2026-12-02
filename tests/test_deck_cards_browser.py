@@ -194,44 +194,26 @@ def test_a_running_field_changes_between_frames(pw):
         browser.close()
 
 
-def test_a_phone_keeps_the_title_of_a_failed_run_strip_and_moves_its_numbers_to_a_line(pw):
+@pytest.mark.parametrize("width", [390, 1280])
+def test_a_failed_run_strip_keeps_its_title_and_puts_its_figures_on_their_own_line(pw, width):
     browser = pw.chromium.launch(executable_path=shutil.which("google-chrome"))
-    page = browser.new_page(viewport={"width": 390, "height": 844})
+    page = browser.new_page(viewport={"width": width, "height": 844})
     try:
         mount(page, "no-preference")
         shown = page.evaluate(
             """() => { const strip = document.querySelector('[data-job="job_e"] .dk-strip');
-              const display = selector => getComputedStyle(strip.querySelector(selector)).display;
-              const title = strip.querySelector('h4');
-              return { clipped: title.scrollWidth > title.clientWidth, title: title.textContent, ran: display('.dk-ran'), cost: display('.dk-cost'),
-                phone: display('.dk-phone'), phoneText: strip.querySelector('.dk-phone').textContent,
+              const title = strip.querySelector('h4'), line = strip.querySelector('.dk-figures');
+              return { clipped: title.scrollWidth > title.clientWidth, title: title.textContent, line: line.textContent,
+                shown: getComputedStyle(line).display !== 'none', header: !!strip.querySelector('.dk-head .dk-ran, .dk-head .dk-cost'),
                 time: strip.querySelector('.dk-time').getBoundingClientRect().right - strip.getBoundingClientRect().right };
             }"""
         )
         assert shown["title"] == "Ended with an error" and not shown["clipped"], shown
-        assert shown["ran"] == "none" and shown["cost"] == "none" and shown["phone"] == "block", (
-            shown
-        )
-        assert shown["phoneText"] == "ran 3m 41s · 0.32 USD", shown
+        assert (
+            shown["line"] == "ran 3m 41s · cost 0.32 USD" and shown["shown"] and not shown["header"]
+        ), shown
         assert -40 <= shown["time"] <= 0, (
             shown
         )  # the age sits at the right edge, before the chevron
-    finally:
-        browser.close()
-
-
-def test_a_wide_screen_keeps_the_run_time_and_cost_in_the_header_and_hides_the_phone_line(pw):
-    browser = pw.chromium.launch(executable_path=shutil.which("google-chrome"))
-    page = browser.new_page(viewport={"width": 1280, "height": 900})
-    try:
-        mount(page, "no-preference")
-        shown = page.evaluate(
-            """() => { const strip = document.querySelector('[data-job="job_e"] .dk-strip');
-              const display = selector => getComputedStyle(strip.querySelector(selector)).display;
-              return { ran: display('.dk-ran'), cost: display('.dk-cost'), phone: display('.dk-phone') }; }"""
-        )
-        assert shown["phone"] == "none" and shown["ran"] != "none" and shown["cost"] != "none", (
-            shown
-        )
     finally:
         browser.close()

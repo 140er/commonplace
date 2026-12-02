@@ -59,8 +59,8 @@ export function connectorHTML(next, pr) {
 }
 
 // ── The deck: the same steps as a stack of cards ──
-// Each step belongs to a phase of the colour map: building (blue), review (violet), checks (pink), merge (gold), deploy (green).
-const STEP_PHASE = { card: 'blue', builder: 'blue', pr_opened: 'violet', gate: 'violet', check: 'pink', merge: 'gold', deploy_snapshot: 'green', deploy_rollback_image: 'green', deploy_smoke: 'green', deploy_health: 'green', backup_proof: 'green' };
+// Each step belongs to a phase of the colour map: building (blue), review (violet), checks (pink), merge (teal), deploy (green).
+const STEP_PHASE = { card: 'blue', builder: 'blue', pr_opened: 'violet', gate: 'violet', check: 'pink', merge: 'teal', deploy_snapshot: 'green', deploy_rollback_image: 'green', deploy_smoke: 'green', deploy_health: 'green', backup_proof: 'green' };
 const stepPhase = step => STEP_PHASE[step.step] || 'blue';
 const stepState = step => step.present ? step.state : 'pending';
 /** The one log line of a step: its recorded detail, else a plain sentence. A failed step always says why it failed. */
@@ -94,7 +94,7 @@ const happened = pr => pr.steps.filter(step => step.present && step.state !== 's
 const waitOf = step => step.wait && !step.wait.overlap && step.wait.seconds >= 5 ? `waited ${duration(step.wait.seconds)}` : '';
 const stripOf = (step, index, list) => {
   const wait = waitOf(step), before = index > 0 ? waitOf(list[index - 1]) : '', shown = wait && wait !== before ? wait : '';
-  return stripHTML({ state: stepState(step), phase: stepPhase(step), title: step.label, time: duration(step.duration), wait: shown, note: shown, detail: step.detail || '', link: linkHTML(step), attrs: ` data-step="${e(step.step)}"` });
+  return stripHTML({ state: stepState(step), phase: stepPhase(step), title: step.label, time: step.duration == null ? '' : `took ${duration(step.duration)}`, wait: shown, note: shown, detail: step.detail || '', link: linkHTML(step), attrs: ` data-step="${e(step.step)}"` });
 };
 // The headline is the lead time up to a healthy deploy; a step that began after that (the backup proof) is named so the numbers reconcile.
 const afterReady = (step, lead) => lead?.to && step.start && Date.parse(step.start) >= Date.parse(lead.to) ? 'after ready' : '';

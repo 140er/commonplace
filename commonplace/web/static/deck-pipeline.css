@@ -28,6 +28,8 @@
 .pl-stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .pl-stat small { font-size: 11px; color: var(--ink3); }
 .pl-stat b { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* The numbers are read as numbers: the deck's mono face (the bundled Geist Mono), tabular figures. */
+.pl-stat:is([data-stat="lead"], [data-stat="wait"]) b, .pl-nowrap { font-family: var(--dk-mono, var(--mono)); font-variant-numeric: tabular-nums; }
 .pl-stat i { font-style: normal; font-size: 11px; color: var(--ink3); }
 .pl-stat[data-stat="slowest"] b { color: var(--amber); }
 .pl-nowrap { white-space: nowrap; }

@@ -8,7 +8,7 @@ import { escape as e } from './api.js';
 
 export const ZONE = 'Europe/Amsterdam';
 // Blue, violet, pink, gold and green are the phases of work; red is an error. The colours live in deck-cards.css.
-export const PHASES = ['blue', 'violet', 'pink', 'gold', 'green'];
+export const PHASES = ['blue', 'violet', 'pink', 'teal', 'gold', 'green'];
 
 // ── Formatting: Amsterdam time, durations like "3m 12s" and "1h 04m" ──
 const clockFormat = new Intl.DateTimeFormat('en-GB', { timeZone: ZONE, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
@@ -62,12 +62,12 @@ export function cardHTML({ state = 'running', phase = '', title, time = '', live
   return `<article class="dk-card" data-state="${e(state)}"${phaseAttr(phase)}${rest ? ' data-rest' : ''}${attrs} aria-label="${e(words)}"><header class="dk-head">${markHTML(state)}<h4>${e(title)}</h4>${timeHTML(time, live, liveLabel, liveSuffix)}</header>${field ? fieldHTML({ phase, state, progress, live: rest ? false : state === 'running' }) : ''}${logHTML(stamp, log)}${meta ? `<p class="dk-meta">${meta}</p>` : ''}${body}</article>`;
 }
 /** The header strip of a finished item. With a `body` it opens to show it; without one it is plain. */
-export function stripHTML({ state = 'pass', phase = '', title, time = '', wait = '', range = '', link = '', detail = '', ran = '', cost = '', note = '', noteHTML = '', quiet = false, threadHTML = '', phoneNote = '', body = '', open = false, attrs = '' }) {
+export function stripHTML({ state = 'pass', phase = '', title, time = '', wait = '', range = '', link = '', detail = '', note = '', noteHTML = '', quiet = false, threadHTML = '', figures = '', body = '', open = false, attrs = '' }) {
   // `range` is the muted start-end clock of the item (hidden on a phone, where the header has no room for it).
-  const head = `${markHTML(state)}<h4>${e(title)}</h4>${link ? `<span class="dk-link">${link}</span>` : ''}${detail ? `<span class="dk-detail">${e(detail)}</span>` : ''}${wait ? `<span class="dk-wait">${e(wait)}</span>` : ''}${range ? `<span class="dk-range">${e(range)}</span>` : ''}${ran ? `<span class="dk-ran">${e(ran)}</span>` : ''}${cost ? `<span class="dk-cost">${e(cost)}</span>` : ''}${timeHTML(time)}`;
+  const head = `${markHTML(state)}<h4>${e(title)}</h4>${link ? `<span class="dk-link">${link}</span>` : ''}${detail ? `<span class="dk-detail">${e(detail)}</span>` : ''}${wait ? `<span class="dk-wait">${e(wait)}</span>` : ''}${range ? `<span class="dk-range">${e(range)}</span>` : ''}${timeHTML(time)}`;
   // A `note` is one truncated line under the header, so the reason shows without opening the strip.
-  // `phoneNote` is the same facts for a phone, where the header has no room for them ("ran 3m 41s · 0.32 USD").
-  const line = (noteHTML || note ? `<p class="dk-note${quiet ? ' dk-quiet' : ''}">${noteHTML || e(note)}</p>` : '') + (threadHTML ? `<p class="dk-note dk-thread">${threadHTML}</p>` : '') + (phoneNote ? `<p class="dk-note dk-phone">${e(phoneNote)}</p>` : '');
+  // `figures` is a line of numbers under the header ("ran 3m 41s · cost 0.32 USD"): the header keeps the title and the age.
+  const line = (noteHTML || note ? `<p class="dk-note${quiet ? ' dk-quiet' : ''}">${noteHTML || e(note)}</p>` : '') + (threadHTML ? `<p class="dk-note dk-thread">${threadHTML}</p>` : '') + (figures ? `<p class="dk-note dk-figures">${e(figures)}</p>` : '');
   return body ? `<details class="dk-strip" data-state="${e(state)}"${phaseAttr(phase)}${open ? ' open' : ''}${attrs}><summary><span class="dk-head">${head}</span>${line}</summary><div class="dk-strip-body">${body}</div></details>`
     : `<div class="dk-strip" data-state="${e(state)}"${phaseAttr(phase)}${attrs}><div class="dk-head">${head}</div>${line}</div>`;
 }

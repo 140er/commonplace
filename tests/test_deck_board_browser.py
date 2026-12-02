@@ -391,3 +391,60 @@ def test_no_board_strip_moves_while_a_card_is_open(browser):
         assert page.locator(".deck-card-drawer .dk-progress").count() == 0
     finally:
         page.close()
+
+
+def test_no_board_strip_moves_when_the_card_is_reached_by_a_hash_change(browser):
+    # A card reached by navigating to its address (not by clicking it) must also stop the strips behind the drawer: the unchanged
+    # rows are kept on a redraw, so the open drawer has to be part of what decides they are unchanged.
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    try:
+        open_board(page)
+        assert page.locator('.card[data-card="3"] .dk-progress').count() == 1
+        page.evaluate("location.hash = '#/card/3'")
+        page.wait_for_selector(".deck-card-drawer")
+        page.wait_for_function(
+            "document.querySelectorAll('.deck-board .card .dk-progress').length === 0"
+        )
+        # Closing the card brings the strip back.
+        page.locator('.deck-card-drawer [data-action="close-panel"]').first.click()
+        page.wait_for_function(
+            "document.querySelectorAll('.deck-board .card .dk-progress').length === 1"
+        )
+    finally:
+        page.close()
+
+
+def test_a_bot_that_the_server_marks_idle_or_expired_gets_no_strip(browser):
+    cards = [
+        *CARDS,
+        {
+            **CARD,
+            "number": 6,
+            "title": "Quiet bot",
+            "status": "doing",
+            "need": "idle",
+            "ask": None,
+            "assignee": "conn:quiet",
+        },
+        {
+            **CARD,
+            "number": 7,
+            "title": "Lapsed claim",
+            "status": "doing",
+            "need": "expired",
+            "ask": None,
+            "assignee": "conn:lapsed",
+        },
+    ]
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    try:
+        open_board(page, cards=cards)
+        assert page.locator('.card[data-card="3"] .dk-progress').count() == 1
+        assert (
+            page.locator(
+                '.card[data-card="6"] .dk-progress, .card[data-card="7"] .dk-progress'
+            ).count()
+            == 0
+        )
+    finally:
+        page.close()

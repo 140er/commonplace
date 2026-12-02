@@ -2,8 +2,8 @@
    a summary card, and a small progress strip. Deck look only; tokens come from deck-system.css. */
 :root[data-ui="deck"] {
   /* The phase colours: blue, violet, pink, gold, green, and red for an error. Each one reads at 6:1 or better on --s1. */
-  --dk-blue: #7fb2f0; --dk-violet: #b8a2f2; --dk-pink: #f092c4; --dk-gold: #e0b15a; --dk-green: var(--ok); --dk-red: #f0968c;
-  --dk-mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  --dk-blue: #7fb2f0; --dk-violet: #b8a2f2; --dk-pink: #f092c4; --dk-gold: #e0b15a; --dk-teal: #5fcfd4; --dk-green: var(--ok); --dk-red: #f0968c;
+  --dk-mono: var(--mono);
   --dk-spring: cubic-bezier(.34, 1.4, .64, 1); --dk-glide: cubic-bezier(.22, 1, .36, 1);
   --dk-edge: rgba(255, 255, 255, .09);
 }
@@ -11,6 +11,7 @@
 :root[data-ui="deck"] [data-phase="blue"] { --dk-c: var(--dk-blue); }
 :root[data-ui="deck"] [data-phase="violet"] { --dk-c: var(--dk-violet); }
 :root[data-ui="deck"] [data-phase="pink"] { --dk-c: var(--dk-pink); }
+:root[data-ui="deck"] [data-phase="teal"] { --dk-c: var(--dk-teal); }
 :root[data-ui="deck"] [data-phase="gold"] { --dk-c: var(--dk-gold); }
 :root[data-ui="deck"] [data-phase="green"] { --dk-c: var(--dk-green); }
 :root[data-ui="deck"] :is(.dk-card, .dk-strip, .dk-field)[data-state="fail"] { --dk-c: var(--dk-red); }
@@ -56,7 +57,7 @@
 :root[data-ui="deck"] .dk-strip { padding: 0 12px; display: flex; flex-direction: column; justify-content: flex-start; background: color-mix(in srgb, var(--ground) var(--dk-sink, 0%), color-mix(in srgb, var(--s1-solid) 94%, #fff)); border-color: color-mix(in srgb, var(--dk-edge) calc(100% - var(--dk-sink, 0%) * .6), transparent); transition: transform 360ms var(--dk-spring), border-color 200ms; }
 :root[data-ui="deck"] .dk-strip .dk-head { min-height: 26px; }
 :root[data-ui="deck"] :is(.dk-layer, .dk-earlier-list) .dk-note { display: none; }
-:root[data-ui="deck"] .dk-note.dk-phone { display: none; }
+:root[data-ui="deck"] .dk-note.dk-figures { margin-bottom: 6px; font-family: var(--dk-mono); }
 :root[data-ui="deck"] .dk-note code { font: 12px/1.4 var(--dk-mono); background: none; padding: 0; color: var(--ink2); }
 :root[data-ui="deck"] .dk-note { margin: -2px 0 6px 24px; font-size: 12px; line-height: 1.4; color: var(--ink2); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 :root[data-ui="deck"] .dk-detail { flex: 1 1 0; min-width: 0; margin-left: 10px; font-size: 12px; color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -139,9 +140,7 @@
 :root[data-ui="deck"] .deck-card-state + .dk-progress { margin-bottom: 4px; }
 
 @media (max-width: 699px) {
-  /* A phone moves "ran ..." and the cost from a run strip's header to its own line, and lines the durations up on the right. */
-  :root[data-ui="deck"] :is(.dk-ran, .dk-cost) { display: none; }
-  :root[data-ui="deck"] .dk-note.dk-phone { display: block; margin-bottom: 6px; font-family: var(--dk-mono); }
+  /* A phone lines the strip durations up on the right. */
   :root[data-ui="deck"] .dk-strip .dk-head .dk-time { margin-left: auto; }
   /* On a phone the wait moves from the strip header to its one-line note, so the step name keeps the width. */
   :root[data-ui="deck"] :is(.dk-layer, .dk-earlier-list) .dk-wait { display: none; }
@@ -167,10 +166,6 @@
   :root[data-ui="deck"] .dk-strip-body { animation: none; }
 }
 
-/* A finished run shows its cost on the header line; its tokens stay behind the chevron. */
-:root[data-ui="deck"] :is(.dk-ran, .dk-cost) { flex: none; margin-left: auto; font: 11.5px/1.3 var(--dk-mono); font-variant-numeric: tabular-nums; color: var(--ink2); }
-:root[data-ui="deck"] .dk-ran + .dk-cost { margin-left: 8px; }
-:root[data-ui="deck"] :is(.dk-ran, .dk-cost) + .dk-time { margin-left: 12px; }
 /* "N earlier steps" opens in place: the older steps as plain strips above the stack. */
 :root[data-ui="deck"] .dk-earlier > summary { list-style: none; display: flex; align-items: center; min-height: 28px; padding: 0 0 4px 4px; color: var(--ink2); font: 12px/1.4 var(--font); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 :root[data-ui="deck"] .dk-earlier > summary::-webkit-details-marker { display: none; }
@@ -181,7 +176,7 @@
 /* A strip's duration is the number to read: full ink, a little heavier than the muted words around it. */
 :root[data-ui="deck"] .dk-strip .dk-time { color: var(--ink); font-weight: 500; }
 /* Only a real failure reason is red; the quiet and the phone lines and the thread keep the muted colour. */
-:root[data-ui="deck"] .dk-strip[data-state="fail"] :is(.dk-note.dk-quiet, .dk-note.dk-phone, .dk-note.dk-thread) { color: var(--ink2); }
+:root[data-ui="deck"] .dk-strip[data-state="fail"] :is(.dk-note.dk-quiet, .dk-note.dk-figures, .dk-note.dk-thread) { color: var(--ink2); }
 :root[data-ui="deck"] .dk-note a { color: var(--primary-ink); text-underline-offset: 3px; }
 :root[data-ui="deck"] .card-runs .run-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
 :root[data-ui="deck"] .run-sep { color: var(--ink3); }

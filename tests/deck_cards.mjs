@@ -226,15 +226,16 @@ test('waiting runs keep Cancel and the owner\'s choice', () => {
 
 test('ages and durations are told apart: "ran 14m 00s" for a run, "21h ago" for a start', () => {
   const html = cardRunsHTML([job({ job: 'job_1', run: ended() }), job({ job: 'job_2', state: 'failed', outcome_code: 'busy', thread_id: null, updated_at: '2020-01-01T00:00:00Z' })], '', null, true);
-  assert.match(html, /<span class="dk-ran">ran 14m 00s<\/span><span class="dk-cost">0\.005 USD<\/span><span class="dk-time">[0-9a-z]+ ago<\/span>/);
-  assert.match(html, /<p class="dk-note dk-phone">ran 14m 00s · 0\.005 USD<\/p>/, 'a phone gets the run time on its own line');
+  assert.match(html, /<span class="dk-time">[0-9a-z]+ ago<\/span>/, 'the header keeps the title and the age');
+  assert.match(html, /<p class="dk-note dk-figures">ran 14m 00s · cost 0\.005 USD<\/p>/, 'the run time and cost take a line of their own, labelled');
+  assert.doesNotMatch(html, /dk-ran\b|dk-cost/);
   assert.match(html, /<span class="dk-time">[0-9]+[dmyh] ago<\/span>/);
 });
 
 test('a pipeline strip keeps its link and duration, and a failed run says how many steps never ran', () => {
   const row = pr(102), html = deckHTML(row);
   assert.doesNotMatch(html, /dk-range/, 'the clock range stays in "All steps and waits"');
-  assert.match(html, /<span class="dk-time">[0-9ms ]+<\/span>/);
+  assert.match(html, /<span class="dk-time">took [0-9ms ]+<\/span>/, 'a duration is labelled, so it does not read as a second wait');
   assert.match(html, /<span class="dk-link"><a href="https:\/\/[^"]+"[^>]*>(Gate verdict|Check log|Pull request)<\/a><\/span>/);
   const failed = pr(102);
   failed.state = 'failed'; failed.current_step = 'check';
@@ -320,9 +321,9 @@ test('motion: a live field animates, with reduced motion it is drawn once as sti
 });
 
 test('the style sheet: phase colours, monospace logs, thin borders, spring motion, and reduced motion turns it off', () => {
-  for (const name of ['blue', 'violet', 'pink', 'gold', 'green']) assert.match(css, new RegExp(`--dk-${name}: #|--dk-${name}: var`), name);
+  for (const name of ['blue', 'violet', 'pink', 'teal', 'gold', 'green']) assert.match(css, new RegExp(`--dk-${name}: #|--dk-${name}: var`), name);
   assert.match(css, /--dk-red: #/);
-  assert.match(css, /--dk-mono: ui-monospace/);
+  assert.match(css, /--dk-mono: var\(--mono\)/, 'the deck uses the bundled Geist Mono like the rest of the Deck');
   assert.match(css, /\.dk-log \{[^}]*var\(--dk-mono\)/);
   assert.match(css, /\.dk-time \{[^}]*var\(--dk-mono\)/);
   assert.match(css, /--dk-spring: cubic-bezier\(/);
@@ -423,7 +424,7 @@ test('the step a pull request is waiting on is the front card, "Waiting to start
   Object.assign(merge, { present: false, state: 'pending', wait: { seconds: 600, ongoing: true, overlap: false } });
   const html = deckHTML(row);
   const card = html.slice(html.indexOf('<article class="dk-card"'));
-  assert.match(card, /^<article class="dk-card" data-state="pending" data-phase="gold" data-step="merge"/);
+  assert.match(card, /^<article class="dk-card" data-state="pending" data-phase="teal" data-step="merge"/);
   assert.match(card, /<h4>Merge into develop<\/h4>/);
   assert.doesNotMatch(card, /dk-field/, 'a step that has not started has no field to fill');
   assert.match(card, /<span class="dk-time"><span class="dk-so-far">waiting <\/span><span data-dk-live="600">10m 00s<\/span><\/span>/);
@@ -557,11 +558,11 @@ test('an unreachable machine: a queued run waits, a picked-up, starting or start
   assert.match(choice, /data-run-resolve="job_4"/);
 });
 
-test('failed strips keep a red mark and reason, not a red border; a finished run shows its cost on the header line', () => {
+test('failed strips keep a red mark and reason, not a red border; a finished run shows its cost on its figures line', () => {
   assert.doesNotMatch(css, /\.dk-strip\[data-state="fail"\] \{[^}]*border-color/);
   const html = cardRunsHTML([job({ run: ended() }), job({ job: 'job_2', run: ended({ status: 'errored', cost_micros: null }) })], '', null, true);
-  assert.match(html, /<span class="dk-cost">0\.005 USD<\/span><span class="dk-time">/);
-  assert.equal([...html.matchAll(/dk-cost/g)].length, 1, 'only a reported cost shows');
+  assert.match(html, /<p class="dk-note dk-figures">ran 14m 00s · cost 0\.005 USD<\/p>/);
+  assert.equal([...html.matchAll(/cost 0\.005/g)].length, 1, 'only a reported cost shows');
   assert.match(html, /Tokens: 10 in · 2 out/);
 });
 
@@ -570,12 +571,11 @@ test('a pipeline strip repeats its wait on the one-line note for a phone, where 
   assert.match(html, /<span class="dk-wait">waited [0-9ms ]+<\/span>[^]*?<p class="dk-note">waited [0-9ms ]+<\/p>/);
 });
 
-test('on a phone the run time and cost leave the strip header, and the durations line up on the right', () => {
+test('the run figures sit on their own line on every screen, and a phone lines the durations up on the right', () => {
   const phone = css.match(/@media \(max-width: 699px\) \{[^]*?\n\}/)[0];
-  assert.match(phone, /:is\(\.dk-ran, \.dk-cost\) \{ display: none; \}/);
-  assert.match(phone, /\.dk-note\.dk-phone \{ display: block;/);
+  assert.match(css, /\.dk-note\.dk-figures \{ margin-bottom: 6px; font-family: var\(--dk-mono\); \}/);
+  assert.doesNotMatch(css, /dk-ran\b|dk-cost/);
   assert.match(phone, /\.dk-strip \.dk-head \.dk-time \{ margin-left: auto; \}/);
-  assert.ok(css.indexOf('.dk-note.dk-phone { display: none; }') < css.indexOf('@media (max-width: 699px)'), 'the wide rule comes before the phone rule so the phone one wins');
   assert.match(read('deck-pipeline.css'), /\.pl-nowrap \{ white-space: nowrap; \}/);
   assert.match(prHTML(pr(102)), /<span class="pl-nowrap">[0-9ms ]+<\/span>/, 'the slowest step\'s duration does not break inside itself');
 });
@@ -599,4 +599,39 @@ test('the Deck says each problem once and lets the link point: refusal sentences
   // The machine and the thread are separate items with a spaced separator, not "Studio· thread".
   const line = cardRunsHTML([job({ job: 'job_1', run: { ...ended(), status: 'started', ended_at: null } })], '', null, true, false).match(/<p class="run-line">[^]*?<\/p>/)[0];
   assert.match(line, /^<p class="run-line">Studio <span class="run-sep" aria-hidden="true">·<\/span> Thread <code class="run-thread-id"/);
+});
+
+test('a board strip needs a bot at work: working or checking need and a conn: holder; idle, expired or a person get none', () => {
+  const board = { slug: 'product', name: 'Product' }, base = { version: 3, board: 'product', body: '', events: [], status: 'doing', assignee: 'conn:worker' };
+  const html = card => boardView({ board, me: 'user:owner', deck: true, canRemove: true, bots: [], cards: [{ number: 1, title: 'One', ...base, ...card }] });
+  const strip = card => /dk-progress/.test(html(card));
+  assert.equal(strip({ need: 'working' }), true);
+  assert.equal(strip({ need: 'checks' }), true);
+  // The server marks a bot idle after a while without a check-in, and an expired claim: the word may still say Building, the strip does not.
+  assert.equal(strip({ need: 'idle' }), false);
+  assert.equal(strip({ need: 'expired' }), false);
+  assert.equal(strip({ need: 'working', assignee: 'user:owner' }), false);
+  assert.equal(strip({ need: 'working', status: 'review' }), false, 'In review is not a moving state');
+  const label = card => html(card).match(/aria-label="(Building|Checking): ([^"]+)"/).slice(1);
+  assert.deepEqual(label({ need: 'working' }), ['Building', 'a bot is working on it']);
+  assert.deepEqual(label({ need: 'checks' }), ['Checking', 'checks are running']);
+});
+
+test('a board redrawn by a hash change to an open card keeps no strip: the presentation key includes the open drawer', () => {
+  const app = read('app.js');
+  assert.equal(app.match(/JSON\.stringify\(\[options\.bots, options\.filter, options\.sheet, queued, options\.drawer\]\)/g).length, 2, 'the unchanged-row check and the stored key agree');
+});
+
+test('merge has its own colour, apart from gold, and every phase reads on the card surface', () => {
+  assert.match(css, /--dk-teal: #5fcfd4/);
+  assert.match(css, /\[data-phase="teal"\] \{ --dk-c: var\(--dk-teal\); \}/);
+  assert.match(deckHTML(Object.assign(pr(102), { current_step: 'merge' })), /data-phase="teal" data-step="merge"/);
+  const lum = hex => { const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  for (const [name, hex] of Object.entries({ blue: '#7fb2f0', violet: '#b8a2f2', pink: '#f092c4', teal: '#5fcfd4', gold: '#e0b15a' })) assert.ok(contrast(hex, '#1c2530') >= 4.5, name);
+  assert.notEqual(css.match(/--dk-teal: (#[0-9a-f]+)/)[1], css.match(/--dk-gold: (#[0-9a-f]+)/)[1]);
+});
+
+test('the Pipeline numbers are set as numbers: the deck mono face with tabular figures', () => {
+  assert.match(read('deck-pipeline.css'), /\.pl-stat:is\(\[data-stat="lead"\], \[data-stat="wait"\]\) b, \.pl-nowrap \{ font-family: var\(--dk-mono, var\(--mono\)\); font-variant-numeric: tabular-nums; \}/);
 });

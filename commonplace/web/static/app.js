@@ -661,7 +661,7 @@ function boardView() {
       next.querySelectorAll(".card[data-card]").forEach(row => {
         const old = oldRows.get(row.dataset.card);
         if (!old) return;
-        if (cached.cardSignatures?.get(row.dataset.card) !== byNumber.get(row.dataset.card) || cached.presentation !== JSON.stringify([options.bots, options.filter, options.sheet, queued])) {
+        if (cached.cardSignatures?.get(row.dataset.card) !== byNumber.get(row.dataset.card) || cached.presentation !== JSON.stringify([options.bots, options.filter, options.sheet, queued, options.drawer])) {
           old.replaceChildren(...row.childNodes);
           for (const attribute of [...old.attributes]) if (!row.hasAttribute(attribute.name)) old.removeAttribute(attribute.name);
           for (const attribute of row.attributes) old.setAttribute(attribute.name, attribute.value);
@@ -676,7 +676,7 @@ function boardView() {
     } else content.innerHTML = html;
     cached.signature = signature;
     cached.cardSignatures = new Map(cards.map(card => [String(card.number), JSON.stringify(card)]));
-    cached.presentation = JSON.stringify([options.bots, options.filter, options.sheet, queued]);
+    cached.presentation = JSON.stringify([options.bots, options.filter, options.sheet, queued, options.drawer]);
     cached.queued = queued;
   }
   if (backlog) content.querySelector(".backlog").open = true;

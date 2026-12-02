@@ -19,6 +19,7 @@ const cases = {
   open() {
     const html = lifecycleSection(open);
     assert.doesNotMatch(html, /data-action="(archive|restore|carry-on)"/); assert.match(html, /data-form="pocket"/);
+    assert.match(html, /<h3>Done and Pocket<\/h3>/); assert.doesNotMatch(html, /<h4[^>]*>Pocket<\/h4>/, 'one Pocket heading (the section title), not two');
   },
   archived() {
     const html = lifecycleSection(archived);

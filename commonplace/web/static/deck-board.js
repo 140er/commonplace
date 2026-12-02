@@ -26,12 +26,13 @@ export function stateWord(card, me, needs) {
 // those also get a slim progress strip. A state with no colour (Ready, On hold) shows none.
 const STATE_PHASE = { Building: 'blue', Checking: 'pink', 'In review': 'violet', 'Needs you': 'gold', Live: 'green' };
 const phaseAttr = word => STATE_PHASE[word] ? ` data-phase="${STATE_PHASE[word]}"` : '';
-const moves = word => word === 'Building' || word === 'Checking';
-// A strip is drawn only on a card a bot is known to be working on now: the server says it works (Building or Checking) and the holder
-// is a bot (a conn: ref), never by list position. Each strip starts at its own point of the wave, so several do not sweep in step. With a
-// card open (any #/card/N route) nothing on the board moves behind it; the blue or pink state word carries the state.
-const botWorks = card => /^conn:/.test(card.assignee || '');
-const stateProgress = (word, seed = 0) => moves(word) ? progressHTML({ phase: STATE_PHASE[word], label: `${word}: a bot is working on it`, seed }) : '';
+// A strip is drawn only on a card a bot is working on now: the server says it works (need "working", the Building word) or that its
+// checks run (need "checks", the Checking word) and the holder is a bot (a conn: ref). A card whose need is idle (no check-in for a
+// while) or expired gets none, and never by list position. Each strip starts at its own point of the wave, so several do not sweep in
+// step. With a card open (any #/card/N route) nothing on the board moves behind it; the state word carries the state.
+const STRIP_LABELS = { Building: 'a bot is working on it', Checking: 'checks are running' };
+const botWorks = (card, word) => /^conn:/.test(card.assignee || '') && ((word === 'Building' && card.need === 'working') || (word === 'Checking' && card.need === 'checks'));
+const stateProgress = (word, seed = 0) => progressHTML({ phase: STATE_PHASE[word], label: `${word}: ${STRIP_LABELS[word]}`, seed });
 // The state line of the card drawer: a coloured dot, the state word and the stored status. The drawer has no strip of its own: what
 // moves there is the running card in its Runs, so the view never has two moving things.
 export function stateLine(card, me, reserved = '') {
@@ -63,7 +64,7 @@ const columns = [['todo', 'Waiting on you', 'waiting'], ['doing', 'Active', 'bus
 const reservedLine = card => card.reserved_for ? `<p class="card-reserved" data-reserved-for>Reserved for ${e(card.reserved_for)}</p>` : '';
 function cardHTML(card, options, first) {
   const selected = options.selected === card.number, name = botName(card, options), word = stateWord(card, options.me);
-  return `<article class="card${needsOwner(card, options.me) ? ' is-you' : ''}${selected ? ' is-selected' : ''}"${phaseAttr(word)} data-card="${e(card.number)}" data-key="${e(card.number)}" draggable="true" tabindex="${first || selected ? 0 : -1}" aria-label="${e(cardTitle(card.title))}"${selected ? ' aria-current="true"' : ''}><div class="card-top"></div><h3><a href="#/card/${e(card.number)}" tabindex="-1">${e(cardTitle(card.title))}</a></h3><div class="card-meta">${avatar(name)}<span class="deck-board-bot">${e(name)}</span><span aria-hidden="true">·</span><span data-card-state>${e(word)}</span>${word === 'In review' ? '' : `<span aria-hidden="true">·</span><span data-card-status>${e(STATUS_NAMES[card.status] || card.status)}</span>`}</div>${!options.drawer && botWorks(card) ? stateProgress(word, card.number) : ''}${reservedLine(card)}${snoozedLine(card)}</article>`;
+  return `<article class="card${needsOwner(card, options.me) ? ' is-you' : ''}${selected ? ' is-selected' : ''}"${phaseAttr(word)} data-card="${e(card.number)}" data-key="${e(card.number)}" draggable="true" tabindex="${first || selected ? 0 : -1}" aria-label="${e(cardTitle(card.title))}"${selected ? ' aria-current="true"' : ''}><div class="card-top"></div><h3><a href="#/card/${e(card.number)}" tabindex="-1">${e(cardTitle(card.title))}</a></h3><div class="card-meta">${avatar(name)}<span class="deck-board-bot">${e(name)}</span><span aria-hidden="true">·</span><span data-card-state>${e(word)}</span>${word === 'In review' ? '' : `<span aria-hidden="true">·</span><span data-card-status>${e(STATUS_NAMES[card.status] || card.status)}</span>`}</div>${!options.drawer && botWorks(card, word) ? stateProgress(word, card.number) : ''}${reservedLine(card)}${snoozedLine(card)}</article>`;
 }
 // Just after Add card: say which column holds the new card and the state the server gave it (the Deck has no
 // Todo column), read from the card itself so a queue that has not caught up cannot name another place; else the usual intro.
