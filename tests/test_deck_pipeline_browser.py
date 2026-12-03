@@ -432,8 +432,12 @@ def test_an_opened_earlier_list_keeps_its_nodes_and_does_not_replay_its_open_ani
         mount(page, FIXTURE)
         page.locator(".pl-pr[data-pr='example/app#102'] .dk-earlier summary").click()
         # Opening it is the one time the list animates: the animation runs, then ends.
-        page.wait_for_function("document.getAnimations().some(a => a.animationName === 'dk-open')")
-        page.wait_for_function("!document.getAnimations().some(a => a.animationName === 'dk-open')")
+        page.wait_for_function(
+            "document.getAnimations().some(a => a.animationName === 'dk-open' && a.effect.target.closest('.dk-earlier-list'))"
+        )
+        page.wait_for_function(
+            "!document.getAnimations().some(a => a.animationName === 'dk-open' && a.effect.target.closest('.dk-earlier-list'))"
+        )
         page.evaluate(
             """css => {
               const list = document.querySelector(css);
@@ -456,7 +460,7 @@ def test_an_opened_earlier_list_keeps_its_nodes_and_does_not_replay_its_open_ani
               sameList: document.querySelector(css) === window.listNode,
               sameStrip: document.querySelector(css + ' .dk-strip') === window.stripNode,
               open: document.querySelector(css).closest('details').open,
-              animating: document.getAnimations().some(a => a.animationName === 'dk-open'),
+              animating: document.getAnimations().some(a => a.animationName === 'dk-open' && a.effect.target.closest('.dk-earlier-list')),
               changed: document.querySelector(css).textContent !== window.before,
             })""",
             list_css,
@@ -468,6 +472,42 @@ def test_an_opened_earlier_list_keeps_its_nodes_and_does_not_replay_its_open_ani
             "animating": False,
             "changed": True,
         }, kept
+    finally:
+        browser.close()
+
+
+def test_a_refresh_keeps_focus_and_the_strips_when_the_earlier_list_gains_a_step(pw):
+    fold = ".pl-pr[data-pr='example/app#102'] .dk-earlier"
+    browser, page = browser_page(pw, 1280)
+    try:
+        mount(page, FIXTURE)
+        page.locator(fold + " summary").click()
+        page.locator(fold + " summary").focus()
+        page.evaluate(
+            """fold => {
+              window.cardStrip = document.querySelector(fold + " .dk-strip[data-step='card']");
+              const next = JSON.parse(JSON.stringify(window.answer));
+              const row = next.prs.find(item => item.pr === 102), step = name => row.steps.find(item => item.step === name);
+              Object.assign(step('check'), { state: 'pass', running: false, end: '2026-11-15T11:50:00.000Z' });
+              Object.assign(step('merge'), { present: true, state: 'running', running: true, start: '2026-11-15T11:50:05.000Z', duration: 3 });
+              row.current_step = 'merge';
+              window.answer = next;
+              window.ui.show('#/pipeline');
+            }""",
+            fold,
+        )
+        page.wait_for_function(
+            "document.querySelector(\".pl-pr[data-pr='example/app#102'] .dk-front .dk-card\")?.dataset.step === 'merge'"
+        )
+        kept = page.evaluate(
+            """fold => ({
+              steps: document.querySelectorAll(fold + ' .dk-strip').length,
+              sameStrip: document.querySelector(fold + " .dk-strip[data-step='card']") === window.cardStrip,
+              focusOnSummary: document.activeElement === document.querySelector(fold + ' summary'),
+            })""",
+            fold,
+        )
+        assert kept == {"steps": 2, "sameStrip": True, "focusOnSummary": True}, kept
     finally:
         browser.close()
 

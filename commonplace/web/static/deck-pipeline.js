@@ -211,8 +211,12 @@ function morph(was, now) {
   if (was.nodeType !== 1) { if (was.nodeValue !== now.nodeValue) was.nodeValue = now.nodeValue; return true; }
   for (const { name, value } of [...now.attributes]) if (!KEEP_ATTRS.includes(name) && was.getAttribute(name) !== value) was.setAttribute(name, value);
   for (const { name } of [...was.attributes]) if (!KEEP_ATTRS.includes(name) && !now.hasAttribute(name)) was.removeAttribute(name);
-  const kids = [...was.childNodes], next = [...now.childNodes];
-  if (kids.length !== next.length || kids.some((kid, index) => kid.nodeName !== next[index].nodeName)) was.replaceChildren(...next);
+  const kids = [...was.childNodes], next = [...now.childNodes], keyOf = node => node.dataset?.step;
+  if (next.length && [...kids, ...next].every(keyOf)) {
+    // Keyed steps (the strips of the list): a step that stays keeps its node and its state, a new one is added.
+    const byKey = new Map(kids.map(kid => [keyOf(kid), kid]));
+    was.replaceChildren(...next.map(node => { const kid = byKey.get(keyOf(node)); return kid && morph(kid, node) ? kid : node; }));
+  } else if (kids.length !== next.length || kids.some((kid, index) => kid.nodeName !== next[index].nodeName)) was.replaceChildren(...next);
   else kids.forEach((kid, index) => morph(kid, next[index]));
   return true;
 }
@@ -220,10 +224,7 @@ const earlierOf = root => new Map([...root.querySelectorAll('.pl-pr .dk-earlier'
 function keepEarlier(root, kept) {
   for (const fresh of root.querySelectorAll('.pl-pr .dk-earlier')) {
     const was = kept.get(fresh.closest('.pl-pr').dataset.pr);
-    if (!was || was.open !== fresh.open || !morph(was, fresh)) continue;
-    const focused = was.contains(was.ownerDocument.activeElement) ? was.ownerDocument.activeElement : null;
-    fresh.replaceWith(was);
-    if (focused && was.ownerDocument.activeElement !== focused) focused.focus?.({ preventScroll: true });
+    if (was && morph(was, fresh)) fresh.replaceWith(was);
   }
 }
 
@@ -243,9 +244,11 @@ export function mount(context) {
     const html = pageHTML({ prs, demo, error, choices, reviews });
     if (html === drawn) return;
     const top = root.scrollTop, fronts = snapshotFronts(root), kept = earlierOf(root);
+    const focused = [...kept.values()].some(node => node.contains(doc?.activeElement)) ? doc.activeElement : null;
     stopMotion();
     root.innerHTML = drawn = html;
     keepEarlier(root, kept);
+    if (focused?.isConnected && doc.activeElement !== focused) focused.focus({ preventScroll: true });
     root.scrollTop = top;
     stopMotion = startFields(root);
     settleFronts(root, fronts);
