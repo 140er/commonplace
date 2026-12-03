@@ -202,6 +202,31 @@ function styles(doc) {
   link.setAttribute('data-pipeline-style', ''); doc.head.append(link);
 }
 
+// A poll redraws the page with new markup. The opened "N earlier steps" list is not rebuilt with it: its nodes are kept
+// and only the text and attributes that changed (a time) are updated in place, so it does not replay its open animation
+// and keeps its state and focus.
+const KEEP_ATTRS = ['open', 'data-opening'];
+function morph(was, now) {
+  if (was.nodeType !== now.nodeType || was.nodeName !== now.nodeName) return false;
+  if (was.nodeType !== 1) { if (was.nodeValue !== now.nodeValue) was.nodeValue = now.nodeValue; return true; }
+  for (const { name, value } of [...now.attributes]) if (!KEEP_ATTRS.includes(name) && was.getAttribute(name) !== value) was.setAttribute(name, value);
+  for (const { name } of [...was.attributes]) if (!KEEP_ATTRS.includes(name) && !now.hasAttribute(name)) was.removeAttribute(name);
+  const kids = [...was.childNodes], next = [...now.childNodes];
+  if (kids.length !== next.length || kids.some((kid, index) => kid.nodeName !== next[index].nodeName)) was.replaceChildren(...next);
+  else kids.forEach((kid, index) => morph(kid, next[index]));
+  return true;
+}
+const earlierOf = root => new Map([...root.querySelectorAll('.pl-pr .dk-earlier')].map(node => [node.closest('.pl-pr').dataset.pr, node]));
+function keepEarlier(root, kept) {
+  for (const fresh of root.querySelectorAll('.pl-pr .dk-earlier')) {
+    const was = kept.get(fresh.closest('.pl-pr').dataset.pr);
+    if (!was || was.open !== fresh.open || !morph(was, fresh)) continue;
+    const focused = was.contains(was.ownerDocument.activeElement) ? was.ownerDocument.activeElement : null;
+    fresh.replaceWith(was);
+    if (focused && was.ownerDocument.activeElement !== focused) focused.focus?.({ preventScroll: true });
+  }
+}
+
 /** Mount the screen. `?demo=1` on the page address, or the example button, draws the fixed example. */
 export function mount(context) {
   const { root, api } = context, doc = root.ownerDocument || globalThis.document;
@@ -217,9 +242,10 @@ export function mount(context) {
     if (stopped) return;
     const html = pageHTML({ prs, demo, error, choices, reviews });
     if (html === drawn) return;
-    const top = root.scrollTop, fronts = snapshotFronts(root);
+    const top = root.scrollTop, fronts = snapshotFronts(root), kept = earlierOf(root);
     stopMotion();
     root.innerHTML = drawn = html;
+    keepEarlier(root, kept);
     root.scrollTop = top;
     stopMotion = startFields(root);
     settleFronts(root, fronts);
@@ -247,6 +273,11 @@ export function mount(context) {
     const owner = sub ? target.closest?.('.pl-pr') : null;
     const key = sub ? owner?.dataset?.pr && `${owner.dataset.pr}:${sub}` : target?.dataset?.pr;
     if (!key || target.isConnected === false) return;
+    // The open animation belongs to the person's own click: a list that is drawn open by a refresh does not play it.
+    if (sub === 'earlier' && target.open && choices.get(key) !== true) {
+      target.dataset.opening = '';
+      target.addEventListener('animationend', () => target.removeAttribute('data-opening'), { once: true });
+    }
     choices.set(key, target.open);
   };
   const onClick = event => {

@@ -170,7 +170,8 @@
 :root[data-ui="deck"] .dk-earlier > summary { list-style: none; display: flex; align-items: center; min-height: 28px; padding: 0 0 4px 4px; color: var(--ink2); font: 12px/1.4 var(--font); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 :root[data-ui="deck"] .dk-earlier > summary::-webkit-details-marker { display: none; }
 :root[data-ui="deck"] .dk-earlier > summary:focus-visible { outline: 2px solid var(--focus, var(--primary)); outline-offset: 2px; border-radius: 4px; }
-:root[data-ui="deck"] .dk-earlier-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; animation: dk-open 340ms var(--dk-glide); }
+:root[data-ui="deck"] .dk-earlier-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+:root[data-ui="deck"] .dk-earlier[data-opening] .dk-earlier-list { animation: dk-open 340ms var(--dk-glide); }
 :root[data-ui="deck"] .dk-earlier-list .dk-strip { height: auto; min-height: 32px; padding-top: 3px; padding-bottom: 3px; }
 
 /* A strip's duration is the number to read: full ink, a little heavier than the muted words around it. */

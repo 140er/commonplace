@@ -423,6 +423,55 @@ def test_the_earlier_steps_open_in_place_and_stay_open(pw):
         browser.close()
 
 
+def test_an_opened_earlier_list_keeps_its_nodes_and_does_not_replay_its_open_animation_on_refresh(
+    pw,
+):
+    list_css = ".pl-pr[data-pr='example/app#102'] .dk-earlier-list"
+    browser, page = browser_page(pw, 1280)
+    try:
+        mount(page, FIXTURE)
+        page.locator(".pl-pr[data-pr='example/app#102'] .dk-earlier summary").click()
+        # Opening it is the one time the list animates: the animation runs, then ends.
+        page.wait_for_function("document.getAnimations().some(a => a.animationName === 'dk-open')")
+        page.wait_for_function("!document.getAnimations().some(a => a.animationName === 'dk-open')")
+        page.evaluate(
+            """css => {
+              const list = document.querySelector(css);
+              window.listNode = list; window.stripNode = list.querySelector('.dk-strip');
+              window.before = list.textContent;
+              const next = JSON.parse(JSON.stringify(window.answer));
+              const row = next.prs.find(item => item.pr === 102);
+              row.lead.seconds += 60; row.steps.find(step => step.step === 'card').duration += 60;
+              window.answer = next;
+              window.leadBefore = document.querySelector(".pl-pr[data-pr='example/app#102'] [data-stat=lead] b").textContent;
+              window.ui.show('#/pipeline');
+            }""",
+            list_css,
+        )
+        page.wait_for_function(
+            """() => document.querySelector(".pl-pr[data-pr='example/app#102'] [data-stat=lead] b").textContent !== window.leadBefore"""
+        )
+        kept = page.evaluate(
+            """css => ({
+              sameList: document.querySelector(css) === window.listNode,
+              sameStrip: document.querySelector(css + ' .dk-strip') === window.stripNode,
+              open: document.querySelector(css).closest('details').open,
+              animating: document.getAnimations().some(a => a.animationName === 'dk-open'),
+              changed: document.querySelector(css).textContent !== window.before,
+            })""",
+            list_css,
+        )
+        assert kept == {
+            "sameList": True,
+            "sameStrip": True,
+            "open": True,
+            "animating": False,
+            "changed": True,
+        }, kept
+    finally:
+        browser.close()
+
+
 def test_a_phone_puts_the_wait_on_the_strip_note_so_the_step_name_keeps_the_width(pw):
     browser, page = browser_page(pw, 390, 844)
     try:
