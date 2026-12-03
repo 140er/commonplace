@@ -28,8 +28,11 @@
 .pl-stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .pl-stat small { font-size: 11px; color: var(--ink3); }
 .pl-stat b { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* The numbers are read as numbers: the deck's mono face (the bundled Geist Mono), tabular figures. */
+.pl-stat:is([data-stat="lead"], [data-stat="wait"]) b, .pl-nowrap { font-family: var(--dk-mono, var(--mono)); font-variant-numeric: tabular-nums; }
 .pl-stat i { font-style: normal; font-size: 11px; color: var(--ink3); }
 .pl-stat[data-stat="slowest"] b { color: var(--amber); }
+.pl-nowrap { white-space: nowrap; }
 .pl-meta { margin: 0; padding: 0 18px 4px; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--ink3); }
 .pl-meta a, .pl-links a { color: var(--violet-ink); text-underline-offset: 3px; }
 .pl-meta a:focus-visible, .pl-links a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
@@ -82,6 +85,7 @@
 
 @media (max-width: 699px) {
   .shell #content.deck-pipeline { padding-inline: 16px; }
+  .pl-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
   .pl-pr > summary { padding: 12px 14px; }
   .pl-flow { flex-direction: column; flex-wrap: nowrap; gap: 0; padding: 14px; background-size: 14px 14px; }
   .pl-cell { flex-direction: column; align-items: stretch; }

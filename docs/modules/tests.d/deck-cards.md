@@ -1,0 +1,2 @@
+- **Promises:** The Deck cards checks run in a plain Node harness over the pipeline fixture and in a browser at desktop and phone size; they change no stored data and need no server.
+- **Tests:** `tests/test_deck_cards.py` runs `tests/deck_cards.mjs`; `tests/test_deck_pipeline_browser.py` checks the deck, the red failed card, the summary card and reduced motion.

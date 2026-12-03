@@ -1,4 +1,5 @@
 import { api as request, escape as e, elapsed } from "./api.js";
+import { cardHTML, stripHTML, startFields, duration, clock, VISIBLE_STRIPS } from "./deck-cards.js";
 
 // "Runs" in the card panel: the start jobs of one card, from GET /api/card-starts?task=<n>.
 // The route answers only a signed-in owner (all jobs) or a trusted agent token (its own jobs); anyone
@@ -74,6 +75,12 @@ const START_REFUSALS = {
   use_orch_card_start: "This project starts agents from its bot setup. Only a signed-in workspace owner can start one from the card.",
   not_configured: "This project has no bot setup. Choose a machine, project and topic.",
 };
+// The Deck look says the problem once and lets the link say where to go (the Classic look keeps its longer sentences).
+const DECK_REFUSALS = {
+  no_machine: "No runner machine is set up, so a bot cannot run this card yet.",
+  machine_unavailable: "The machine this project starts agents on is switched off, removed or not attested.",
+  worker_unavailable: "The machine's worker connection is not available.",
+};
 // Where the person goes for the one working next step of a refusal.
 const ADD_LINK = ["#/compute", "Open Add a machine"], ADMIN_LINK = ["#/admin", "Open Admin > Runner machines"];
 const START_LINKS = { no_machine: ADMIN_LINK, setup_waiting: ADD_LINK, setup_unfinished: ADD_LINK, setup_only: ADD_LINK, machine_unavailable: ADMIN_LINK, binding_not_attested: ADMIN_LINK, not_writable: ADMIN_LINK, outside_worker_wing: ADMIN_LINK, worker_unavailable: ADMIN_LINK };
@@ -97,7 +104,9 @@ function startHTML(start, jobs) {
     const href = link?.[0] === '#/compute' && globalThis.document?.documentElement?.dataset?.ui === 'deck' ? '#/compute/management' : link?.[0];
     return `<p class="run-start-why" data-run-start-why>${e(text)}${link ? ` <a href="${e(href)}" data-run-start-link>${e(link[1])}</a>` : ""}</p>`;
   };
-  if (start.refusal) return why(START_REFUSALS[start.refusal] || "An agent cannot be started on this card right now.", START_LINKS[start.refusal]);
+  const deck = globalThis.document?.documentElement?.dataset?.ui === "deck";
+  if (start.refusal) return why((deck && DECK_REFUSALS[start.refusal]) || START_REFUSALS[start.refusal] || "An agent cannot be started on this card right now.", START_LINKS[start.refusal]);
+  if (jobs.some((job) => job.state === "uncertain")) return why("Say above whether it started.");
   if (jobs.some((job) => ACTIVE.includes(job.state))) return why(START_REFUSALS.active_start);
   const button = `<button class="btn sm" type="submit">Start agent</button>`;
   if (start.configured) {
@@ -136,13 +145,15 @@ export function tokenWords(run) {
   return `Tokens: ${input ? `${count(run.input_tokens)} in` : "in not reported"} · ${output ? `${count(run.output_tokens)} out` : "out not reported"}`;
 }
 
-// Cost is stored in millionths of the currency unit, so no float ever rounds it.
-export function costWords(run) {
-  if (!known(run?.cost_micros) || !/^[A-Z]{3}$/.test(run.currency || "")) return "Cost not reported";
+// Cost is stored in millionths of the currency unit, so no float ever rounds it. `costAmount` is the number and unit alone ("" when
+// nobody reported it); the Deck strip shows it on its header line.
+export function costAmount(run) {
+  if (!known(run?.cost_micros) || !/^[A-Z]{3}$/.test(run.currency || "")) return "";
   const whole = Math.floor(run.cost_micros / 1e6);
   const fraction = String(run.cost_micros % 1e6).padStart(6, "0").replace(/0{1,4}$/, "");
-  return `Cost: ${count(whole)}.${fraction} ${run.currency}`;
+  return `${count(whole)}.${fraction} ${run.currency}`;
 }
+export const costWords = (run) => (costAmount(run) ? `Cost: ${costAmount(run)}` : "Cost not reported");
 
 function logHTML(ref) {
   if (typeof ref !== "string" || !ref) return "";
@@ -150,15 +161,19 @@ function logHTML(ref) {
   return `<p class="run-log">Log: ${link ? `<a href="${e(ref)}" target="_blank" rel="noopener noreferrer">${e(ref)}</a>` : `<code>${e(ref)}</code>`}</p>`;
 }
 
-export function runLedgerHTML(job) {
+// `quiet` (the Deck look) leaves out the usage line while neither tokens nor cost were reported: "not reported" twice is noise.
+export function runLedgerHTML(job, quiet = false) {
   const run = job?.run;
   if (!run || job.state !== "started") return "";
   const since = run.ended_at ? elapsed(run.ended_at) : "";
-  const ended = run.ended_at ? `<p class="run-ended">Ended <time datetime="${e(run.ended_at)}" title="${e(run.ended_at)}">${e(since === "now" ? "just now" : since === "—" ? run.ended_at : `${since} ago`)}</time></p>` : "";
-  return `${ended}<p class="run-usage">${e(tokenWords(run))} · ${e(costWords(run))}</p>${logHTML(run.log_ref)}`;
+  // The Deck look says the age in the strip's header, so its "Ended ... ago" line is left out.
+  const ended = run.ended_at && !quiet ? `<p class="run-ended">Ended <time datetime="${e(run.ended_at)}" title="${e(run.ended_at)}">${e(since === "now" ? "just now" : since === "—" ? run.ended_at : `${since} ago`)}</time></p>` : "";
+  const silent = quiet && !known(run.input_tokens) && !known(run.output_tokens) && !known(run.cost_micros);
+  return `${ended}${silent ? "" : `<p class="run-usage">${e(tokenWords(run))} · ${e(costWords(run))}</p>`}${logHTML(run.log_ref)}`;
 }
 
-function runHTML(job) {
+// What of a run the person reads in both looks: where it ran, why it stopped, the thread, the ledger and the controls.
+function runParts(job) {
   const reason = outcomeWords(job.outcome_code);
   const machine = job.machine_label ? ` · ${e(job.machine_label)}` : "";
   const when = job.updated_at ? ` · <time datetime="${e(job.updated_at)}" title="${e(job.updated_at)}">${e(ago(job.updated_at))}</time>` : "";
@@ -166,12 +181,134 @@ function runHTML(job) {
   const resolve = job.state === "uncertain"
     ? `<form class="run-resolve" data-run-resolve="${e(job.job)}"><p>If it did start, paste the thread id of the agent that is running it.</p><div class="run-resolve-row"><label class="sr" for="run-thread-${e(job.job)}">Thread id</label><input id="run-thread-${e(job.job)}" name="thread" autocomplete="off" spellcheck="false" maxlength="256" placeholder="Thread id"><button class="btn sm" type="submit" value="started">It started</button><button class="btn sm" type="submit" value="failed" formnovalidate>It failed</button></div></form>`
     : "";
-  return `<li data-run="${e(job.job)}" data-state="${e(job.state)}"><p class="run-line"><span class="tag run-state">${e(runStateWords(job) || STATE_WORDS[job.state] || job.state)}</span>${machine}${when}</p>${reason ? `<p class="run-reason">${e(reason)}</p>` : ""}${job.thread_id ? `<p class="run-thread">Thread <code>${e(job.thread_id)}</code></p>` : ""}${runLedgerHTML(job)}${cancel}${resolve}</li>`;
+  return { machine, when, cancel, resolve, reason: reason ? `<p class="run-reason">${e(reason)}</p>` : "", thread: job.thread_id ? `<p class="run-thread">Thread <code>${e(job.thread_id)}</code></p>` : "" };
 }
 
+function runHTML(job) {
+  const { machine, when, cancel, resolve, reason, thread } = runParts(job);
+  return `<li data-run="${e(job.job)}" data-state="${e(job.state)}"><p class="run-line"><span class="tag run-state">${e(runStateWords(job) || STATE_WORDS[job.state] || job.state)}</span>${machine}${when}</p>${reason}${thread}${runLedgerHTML(job)}${cancel}${resolve}</li>`;
+}
+
+// One quiet line: where it ran and the thread it started. The age is said once, in the header or the "Ended" line.
+const metaLine = ({ machine }, job, withThread = true, withMachine = true) => {
+  const place = withMachine ? machine.replace(/^ · /, "") : "";
+  const thread = withThread && job.thread_id ? `Thread <code class="run-thread-id" title="Agent thread">${e(job.thread_id)}</code>` : "";
+  const text = [place, thread].filter(Boolean).join(' <span class="run-sep" aria-hidden="true">·</span> ');
+  return text ? `<p class="run-line">${text}</p>` : "";
+};
+
+// ── The Deck look: the running run is a card with a progress field, finished runs are strips behind it ──
+// What animates is what is in flight. The machine's own rows say so for a start that is queued, picked up, starting or unclear.
+// A started run stays "started" after it ends (only the run ledger learns of the end), so what keeps it in flight is the card:
+// the newest started run with no reported end is live only while its card is still being worked on (doing, held by a worker).
+// Any other start without an end is shown still, as "no end reported".
+export const isWorking = (card) => card?.status === "doing" && card?.need === "working";
+export function liveJobs(jobs, working = false) {
+  const open = jobs.filter((job) => job.state === "started" && !job.run?.ended_at && !!job.run);
+  const newest = working ? open.at(-1) : null;
+  return jobs.filter((job) => ACTIVE.includes(job.state) || job === newest);
+}
+const unreported = (job) => job.state === "started" && !job.run?.ended_at;
+// The mark of a finished run: it ran to its end, it ended in an error, or it never ran or has no reported end.
+function endOf(job) {
+  if (job.state === "started") return unreported(job) ? "skipped" : job.run.status === "errored" ? "fail" : job.run.status === "stopped" ? "skipped" : "pass";
+  return job.state === "failed" ? "fail" : "skipped";
+}
+const seconds = (from, to) => { const span = (Date.parse(to) - Date.parse(from)) / 1000; return Number.isFinite(span) && span >= 0 ? span : null; };
+const since = (job) => seconds(job.run?.started_at || job.updated_at, new Date().toISOString());
+const titleOf = (job) => runStateWords(job) || STATE_WORDS[job.state] || job.state;
+
+// The card's start refusal says the run's machine cannot be reached (no machine, not attested, switched off, or its worker is gone):
+// whatever the machine "has" cannot be followed.
+export const UNREACHABLE = ["worker_unavailable", "machine_unavailable", "no_machine", "binding_not_attested"];
+export const isUnreachable = (start) => UNREACHABLE.includes(start?.refusal);
+// The phase colour of a run that is going: the card's own (blue while Building, pink while Checking). Every live state wears it, and
+// the marks tell the states apart; gold, violet and pink mean other things elsewhere (Needs you, In review, Checking).
+export const livePhase = (card) => (card?.need === "checks" ? "pink" : "blue");
+
+// What each live state says: the title, the words before and after its counting time, and the mark it wears.
+const LIVE = {
+  queued: { title: "Queued", before: "queued", after: "ago", state: "queued" },
+  leased: { title: "Picked up", before: "picked up", after: "ago", state: "leased" },
+  starting: { title: "Starting", before: "starting for", after: "", state: "starting" },
+  started: { title: "Running", before: "so far", after: "", state: "running" },
+  uncertain: { title: "Not clear", before: "not clear for", after: "", state: "unclear" },
+};
+
+function liveRunHTML(job, { unreachable = false, phase = "blue" } = {}) {
+  const parts = runParts(job), { cancel, resolve, reason } = parts;
+  const words = STATE_WORDS[job.state] || job.state, sofar = since(job), kind = LIVE[job.state] || LIVE.queued;
+  // On a machine that cannot be reached a queued run stays "Queued" (it waits until the machine can be reached); a run the machine
+  // had picked up or started becomes "Not clear": a still card, no sweeping field. Every time keeps counting, with its words.
+  const queuedOnLost = unreachable && job.state === "queued";
+  const lost = job.state === "uncertain" || (unreachable && !queuedOnLost);
+  const running = job.state === "started" && !lost;
+  // A started run says where it started in its log line, so its meta line carries only the thread.
+  const body = `${metaLine(parts, job, true, !running)}${reason}${runLedgerHTML(job, true)}${cancel}${resolve}`;
+  const uncertain = job.state === "uncertain";
+  const before = lost ? (uncertain ? "not clear for" : job.state === "started" || job.state === "starting" ? "started" : kind.before) : kind.before;
+  const after = lost ? (uncertain ? "" : "ago") : kind.after;
+  const log = running ? (job.machine_label ? `Started on ${job.machine_label}` : "Started") : queuedOnLost ? "Waits until the machine can be reached" : lost && job.state !== "uncertain" ? "The machine cannot be reached, so this run cannot be followed" : words;
+  const card = cardHTML({
+    state: lost ? "unclear" : running ? "running" : kind.state, phase: lost ? "" : phase, title: lost ? "Not clear" : kind.title,
+    time: sofar == null ? "" : duration(sofar), live: sofar, liveLabel: before, liveSuffix: after,
+    stamp: clock(job.run?.started_at || job.updated_at), log, field: running, progress: running ? null : 0, body,
+    label: `${lost ? "Not clear" : kind.title}: ${words}`,
+  });
+  return `<li data-run="${e(job.job)}" data-state="${e(job.state)}">${card}</li>`;
+}
+
+// What a finished run says about itself: how long it ran ("ran 14m 00s"), or else how long ago it was ("21h ago"), once.
+const spanOf = (job) => seconds(job.run?.started_at, job.run?.ended_at);
+const headTime = (job) => (spanOf(job) == null ? ago(job.updated_at) : ago(job.run.ended_at) || ago(job.updated_at));
+const ranWords = (job) => (spanOf(job) == null ? "" : `ran ${duration(spanOf(job))}`);
+// The one-line reason of a run that did not go well, shown on its strip so it reads at a glance. An error that reported no reason
+// gives "", and the strip says so quietly instead of printing a generic red sentence.
+const noteOf = (job) => unreported(job) ? "Started, and nothing more was reported" : outcomeWords(job.outcome_code);
+const finishedTitle = (job) => unreported(job) ? "No end reported" : titleOf(job);
+
+function finishedRunHTML(job, depth, opened = new Set()) {
+  // The strip's lines under its header: why it went badly (red only for a real reason; a quiet "No reason reported" with the log link
+  // otherwise), then the thread it ran in, as code. Tokens stay behind the chevron. On a phone "ran ..." and the cost take a line of their own.
+  const parts = runParts(job), failed = endOf(job) === "fail", why = endOf(job) === "pass" ? "" : noteOf(job);
+  const logRef = job.state === "started" && typeof job.run?.log_ref === "string" && /^https?:\/\/[^\s]+$/i.test(job.run.log_ref) ? job.run.log_ref : "";
+  const quiet = failed && !why ? `No reason reported${logRef ? ` · <a href="${e(logRef)}" target="_blank" rel="noopener noreferrer">Log</a>` : ""}` : "";
+  const thread = job.thread_id ? `Thread <code class="run-thread-id" title="Agent thread">${e(job.thread_id)}</code>` : "";
+  const cost = job.state === "started" ? costAmount(job.run) : "", ran = ranWords(job);
+  const body = `${metaLine(parts, job, false)}${why ? "" : parts.reason}${runLedgerHTML(job, true)}`;
+  const strip = stripHTML({
+    state: endOf(job), phase: "", title: finishedTitle(job), time: unreported(job) ? ago(job.run?.started_at || job.updated_at) : headTime(job),
+    note: why, noteHTML: quiet, quiet: !!quiet, threadHTML: thread, figures: [ran, cost ? `cost ${cost}` : ""].filter(Boolean).join(" · "), body, open: opened.has(job.job),
+  });
+  return `<li data-run="${e(job.job)}" data-state="${e(job.state)}" data-depth="${depth}">${strip}</li>`;
+}
+
+// With no run going, a failure or a start with no reported end is the card in front (still, no field), so the section opens on it.
+function lastRunHTML(job) {
+  const parts = runParts(job), end = endOf(job), lost = unreported(job);
+  const log = lost ? noteOf(job) : outcomeWords(job.outcome_code) || titleOf(job);
+  const body = `${metaLine(parts, job)}${runLedgerHTML(job, true)}`;
+  const card = cardHTML({ state: end, phase: "", title: finishedTitle(job), time: lost ? ago(job.run?.started_at || job.updated_at) : headTime(job), stamp: clock(job.run?.ended_at || job.run?.started_at || job.updated_at), log, field: false, body, label: finishedTitle(job) });
+  return `<li data-run="${e(job.job)}" data-state="${e(job.state)}">${card}</li>`;
+}
+
+// The list for a card's runs: the live runs first (on a phone the drawer shows the top of the section above its action bar),
+// then a failure or lost start as the card, then the finished runs as strips, newest nearest, three stacked and the rest folded.
+function runDeckHTML(jobs, working, opened, { start = null, phase = "blue" } = {}) {
+  const live = liveJobs(jobs, working), done = jobs.filter((job) => !live.includes(job));
+  const last = done.at(-1), front = !live.length && last && endOf(last) !== "pass" ? last : null, behind = (front ? done.slice(0, -1) : done).reverse();
+  const shown = behind.slice(0, VISIBLE_STRIPS), older = behind.slice(VISIBLE_STRIPS);
+  const strips = shown.map((job, index) => finishedRunHTML(job, index + 1, opened)).join("");
+  const fold = older.length ? `<details class="dk-fold"${opened.has(FOLD) ? " open" : ""}><summary>${older.length} earlier ${older.length === 1 ? "run" : "runs"}</summary><ul class="run-list dk-runs">${older.map((job) => finishedRunHTML(job, 3, opened)).join("")}</ul></details>` : "";
+  return `<ul class="run-list dk-runs">${live.map((job) => liveRunHTML(job, { unreachable: isUnreachable(start), phase })).join("")}${front ? lastRunHTML(front) : ""}${strips}</ul>${fold}`;
+}
+
+const deckLook = () => globalThis.document?.documentElement?.dataset?.ui === "deck";
+
 // The inner HTML of the section for a loaded list; `note` is the last refusal or confirmation.
-export function cardRunsHTML(jobs, note = "", start = null) {
-  const list = jobs.length ? `<ul class="run-list">${jobs.map(runHTML).join("")}</ul>` : `<p class="run-empty">No bot run has started on this card.</p>`;
+// `opened` holds the strips (job ids) and the fold the person has open, so a redraw keeps them open.
+export function cardRunsHTML(jobs, note = "", start = null, deck = deckLook(), working = false, opened = new Set(), phase = "blue") {
+  const list = !jobs.length ? `<p class="run-empty">No bot run has started on this card.</p>` : deck ? runDeckHTML(jobs, working, opened, { start, phase }) : `<ul class="run-list">${jobs.map(runHTML).join("")}</ul>`;
   return `<div class="sec-h"><h3>Runs</h3></div>${list}${startHTML(start, jobs)}<p class="run-note" role="status" aria-live="polite">${e(note)}</p>`;
 }
 
@@ -179,9 +316,12 @@ const slotHTML = (inner = "") => `<section class="card-runs" data-card-runs aria
 // A redraw of the panel shows the last list (and Start control) at once; attachCardRuns then refreshes it.
 const cache = new Map();
 const keyOf = (card) => `${card.board}/${card.number}`;
+const FOLD = "fold";
+const openStrips = new Map();
+const openOf = (card) => openStrips.get(keyOf(card)) || new Set();
 
 // The one insertion renderDetails makes: an empty, hidden section, or the last known list.
-export const cardRunsSlot = (card) => slotHTML(cache.has(keyOf(card)) ? cardRunsHTML(cache.get(keyOf(card)).jobs, "", cache.get(keyOf(card)).start) : "");
+export const cardRunsSlot = (card) => slotHTML(cache.has(keyOf(card)) ? cardRunsHTML(cache.get(keyOf(card)).jobs, "", cache.get(keyOf(card)).start, undefined, isWorking(card), openOf(card), livePhase(card)) : "");
 
 // Load the card's runs into the slot inside `mount` and wire Cancel and the owner's choice.
 export async function attachCardRuns(mount, card, { api = request } = {}) {
@@ -190,14 +330,16 @@ export async function attachCardRuns(mount, card, { api = request } = {}) {
   const key = keyOf(card);
   let revision = 0;
   const live = (token) => token === revision && slot.isConnected;
-  let current = { jobs: [], start: null };
+  let current = { jobs: [], start: null }, stopMotion = () => {};
   const show = (jobs, note = "", start = current.start) => {
     // A refresh must not undo what the owner picked in the Start form.
     const picked = Object.fromEntries(["machine", "project", "topic"].map((name) => [name, slot.querySelector?.(`[data-run-start] [name="${name}"]`)?.value]));
     current = { jobs, start };
     cache.set(key, current);
-    slot.innerHTML = cardRunsHTML(jobs, note, start);
+    stopMotion();
+    slot.innerHTML = cardRunsHTML(jobs, note, start, undefined, isWorking(card), openOf(card), livePhase(card));
     slot.hidden = false;
+    stopMotion = startFields(slot);
     for (const [name, value] of Object.entries(picked)) {
       const select = value ? slot.querySelector?.(`[data-run-start] [name="${name}"]`) : null;
       if (select && [...(select.options || [])].some((option) => option.value === value)) select.value = value;
@@ -231,6 +373,15 @@ export async function attachCardRuns(mount, card, { api = request } = {}) {
     // A refusal usually means the job moved on: reload so the list shows what is true now.
     await load(note);
   }
+  // Remember which strips (and the fold) are open: the list is drawn again on every refresh.
+  slot.addEventListener("toggle", (event) => {
+    const box = event.target;
+    const id = box?.classList?.contains?.("dk-fold") ? FOLD : box?.classList?.contains?.("dk-strip") ? box.closest?.("[data-run]")?.dataset.run : null;
+    if (!id) return;
+    const set = openStrips.get(key) || new Set();
+    if (box.open) set.add(id); else set.delete(id);
+    openStrips.set(key, set);
+  }, true);
   slot.addEventListener("click", (event) => {
     const button = event.target.closest("[data-run-cancel]");
     if (button) void act(button, `/api/card-starts/${encodeURIComponent(button.dataset.runCancel)}/cancel`, {});

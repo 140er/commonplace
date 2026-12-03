@@ -35,7 +35,7 @@ export function lifecycleSection(card) {
   ].join('');
   const form = card.can_pocket ? `<form class="reply" data-form="pocket" data-card="${e(card.number)}"><label class="sr" for="pocket-text">Fact to pin to #${e(card.number)}</label><input id="pocket-text" name="text" autocomplete="off" maxlength="2000" placeholder="Pin a key fact" required><button class="btn sm">Pin</button></form>` : '';
   const empty = !(card.pocket || []).length && !form;
-  return `<section data-details-lifecycle><div class="sec-h"><h3>Done and Pocket</h3>${buttons}</div>${stateLine(card)}${links(card)}${empty ? '' : `<h4 class="muted">Pocket</h4><p class="muted">${POCKET_NOTE}</p>${pocketList(card)}${form}`}</section>`;
+  return `<section data-details-lifecycle><div class="sec-h"><h3>Done and Pocket</h3>${buttons}</div>${stateLine(card)}${links(card)}${empty ? '' : `<p class="muted">${POCKET_NOTE}</p>${pocketList(card)}${form}`}</section>`;
 }
 
 // Action name to the REST call the app makes; the card version keeps a stale view from winning.
