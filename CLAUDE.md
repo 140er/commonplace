@@ -1,20 +1,6 @@
 # CLAUDE.md
 
-## The Mission
-
-Memory is identity. When an AI forgets everything between conversations, it cannot build real understanding — of you, your work, your people, your life.
-
-MemPalace exists to solve this. It is a memory system — not a search engine, not a RAG pipeline, not a vector database wrapper. It treats every word you have shared as sacred, stores it verbatim, and makes it instantly available. Your data never leaves your machine. We never summarize. We never paraphrase. We return your exact words.
-
-100% recall is the design requirement — the target every search path is measured against. Anything less means forgetting, and forgetting means starting over.
-
-The name comes from the ancient "method of loci" — the memory palace technique used for thousands of years to organize and recall vast amounts of information by placing it in imagined rooms of an imagined building. We were also inspired by the Zettelkasten method (created by German sociologist Niklas Luhmann) — small cross-referenced index cards that point to each other. We apply both ideas to AI memory:
-
-- **Wings** for broad categories (people, projects, topics)
-- **Rooms** for time-based groupings (days, sessions)
-- **Drawers** for full verbatim content (your exact words)
-- **Closets** for the index layer — compact pointer lines (`topic|entities|→drawer_ids`) that the project miner writes next to the drawers, so search knows which drawer to open
-- **AAAK** (`dialect.py`) — an experimental, lossy abbreviation format (entity codes, emotion markers) that any LLM reads without a decoder. Opt-in via `mempalace compress`; not the storage default, and never a stand-in for the verbatim drawer
+Commonplace is a gateway in front of MemPalace, a local-first memory that stores every word verbatim. AAAK (`dialect.py`) is opt-in and lossy; it never becomes the storage default or a stand-in for the verbatim drawer.
 
 ## Design Principles
 
