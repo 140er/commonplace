@@ -366,8 +366,10 @@ class ClaudeSource:
     def __init__(self, root: str = "~/.claude/projects"):
         self.root = Path(root).expanduser()
         self.files: dict = {}  # path -> {offset, session, skip, title, project, items}
+        self.now = time.time()
 
     def poll(self, now: float):
+        self.now = now
         threads, items, seen = [], [], set()
         for name in glob.glob(str(self.root / "*" / "*.jsonl")):
             path = Path(name)
@@ -390,10 +392,19 @@ class ClaudeSource:
                     "mtime": 0,
                 },
             )
-            if state["skip"]:
-                continue
+            if state["skip"] is True:
+                continue  # a T3 session: the T3 source covers it
+            if state["skip"] == "unknown":  # gave up waiting for an entrypoint
+                if stat.st_size == state.get("checked_size"):
+                    continue
+                state["skip"], state["first_seen"] = None, now  # it grew: look again
             fresh = []
-            if stat.st_size > state["offset"]:
+            unchanged = state["skip"] is None and state.get("checked_size") == stat.st_size
+            if unchanged and now - state.setdefault("first_seen", now) > 600:
+                state["skip"] = "unknown"  # 10 min without an entrypoint: an old format
+                continue
+            if stat.st_size > state["offset"] and not unchanged:
+                state["checked_size"] = stat.st_size
                 fresh = self._read(path, state)
             if state["skip"] is not False:
                 continue  # a T3 session, or not yet known whether it is one
@@ -463,9 +474,7 @@ class ClaudeSource:
                     state["title"] = " ".join(item["text"].split())[:120]
                 out.append(item)
         if state["skip"] is None:  # no entrypoint yet: read these lines again next time
-            state.setdefault("first_seen", time.time())
-            if time.time() - state["first_seen"] > 600:  # 10 min without one: an old format
-                state["skip"] = True
+            state.setdefault("first_seen", self.now)
             state["offset"], state["n"] = start, 0
             return []
         return out
@@ -617,7 +626,7 @@ class Bridge:
         self._prune({t["id"] for t in threads})
         return sent
 
-    def _post(self, kinds, bt, bi) -> int:
+    def _post(self, kinds, bt, bi, depth=0) -> int:
         """Publish one batch. A batch the hub refuses as invalid is split in halves so only
         the rows it really refuses are dropped; other errors propagate and are retried."""
         body = {
@@ -629,23 +638,31 @@ class Bridge:
             "items": [r for _, _, r in bi],
         }
         try:
-            _request(self.hub + "/api/live/publish", method="POST", token=self.token, body=body)
+            answer = _request(
+                self.hub + "/api/live/publish", method="POST", token=self.token, body=body
+            )
+            skipped = (answer.get("changed") or {}).get("skipped") or 0
+            if skipped:
+                log.warning("hub skipped %d items whose thread it does not know", skipped)
         except HttpError as exc:
             if exc.status not in (400, 413):
                 raise  # network trouble, 5xx, 429: keep the rows and retry next tick
             rows = bt + bi
-            if len(rows) > 1:
+            if len(rows) > 1 and depth < 6:  # at most ~2^7 requests for one refused chunk
                 half = len(rows) // 2
-                left, right = rows[:half], rows[half:]
-                return self._post(
-                    kinds, [r for r in left if r[0][0] == "t"], [r for r in left if r[0][0] == "i"]
-                ) + self._post(
-                    kinds,
-                    [r for r in right if r[0][0] == "t"],
-                    [r for r in right if r[0][0] == "i"],
+                halves = [rows[:half], rows[half:]]
+                return sum(
+                    self._post(
+                        kinds,
+                        [r for r in part if r[0][0] == "t"],
+                        [r for r in part if r[0][0] == "i"],
+                        depth + 1,
+                    )
+                    for part in halves
                 )
-            log.warning("hub refused a row for good: %s", exc)
-            self.backlog.pop(rows[0][0], None)
+            log.warning("hub refused %d rows for good: %s", len(rows), exc)
+            for k, _, _ in rows:
+                self.backlog.pop(k, None)
             return 0
         for k, digest, _ in bt + bi:
             self.sent[k] = digest

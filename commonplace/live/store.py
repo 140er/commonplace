@@ -212,7 +212,7 @@ class LiveStore:
         if len(threads) > 500 or len(items) > 2000:
             raise Invalid("batch too large")
         signals = []
-        changed = {"hosts": 0, "threads": 0, "items": 0}
+        changed = {"hosts": 0, "threads": 0, "items": 0, "skipped": 0}
         with self._lock:
             conn = self._connection()
             conn.execute("BEGIN IMMEDIATE")
@@ -242,6 +242,9 @@ class LiveStore:
                 touched = set()
                 for raw in items:
                     result = self._upsert_item(conn, host, raw)
+                    if result == "orphan":
+                        changed["skipped"] += 1
+                        continue
                     if result is None:
                         continue
                     changed["items"] += 1
@@ -298,7 +301,7 @@ class LiveStore:
             raise Invalid("item.thread and item.id required")
         tid = thread_id(host, native_thread[:200])
         if conn.execute("SELECT 1 FROM live_threads WHERE id=?", (tid,)).fetchone() is None:
-            return None  # its thread was never published: skip it, keep the rest of the batch
+            return "orphan"  # its thread was never published: skip it, keep the rest of the batch
         kind = raw.get("kind") if raw.get("kind") in ITEM_KINDS else "other"
         state = raw.get("state") if raw.get("state") in ITEM_STATES else ""
         ordinal = raw.get("ordinal") if isinstance(raw.get("ordinal"), int) else 0

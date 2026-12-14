@@ -62,7 +62,7 @@ def create(db, principal, host: str, label: str, now: float | None = None) -> di
         )
     url = f"{urls.APP_URL}/api/live/install?code={code}"
     # python3 is checked before the one-time code is spent.
-    command = f"command -v python3 >/dev/null || {{ echo 'python3 is required'; exit 1; }}; curl -fsSL '{url}' | sh"
+    command = f"if command -v python3 >/dev/null; then curl -fsSL '{url}' | sh; else echo 'python3 is required'; fi"
     return {"host": host, "command": command, "expires_in": CODE_TTL_S}
 
 

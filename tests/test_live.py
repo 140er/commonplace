@@ -70,7 +70,7 @@ def test_bridge_publishes_and_owner_reads(live):
     h = live
     status, body, _ = publish(h, items=[item(1, "user", "please fix"), item(2)])
     assert status == 200, body
-    assert body["changed"] == {"hosts": 1, "threads": 1, "items": 2}
+    assert body["changed"] == {"hosts": 1, "threads": 1, "items": 2, "skipped": 0}
     status, body, _ = h.get(h.owner, "/api/live")
     assert status == 200
     assert [t["id"] for t in body["threads"]] == ["mac/mcp:abc"]
@@ -80,7 +80,7 @@ def test_bridge_publishes_and_owner_reads(live):
     assert [i["id"] for i in body["items"]] == ["i1", "i2"]
     # An unchanged republish changes nothing (no rev churn from a polling bridge).
     status, body, _ = publish(h, items=[item(1, "user", "please fix"), item(2)])
-    assert body["changed"] == {"hosts": 1, "threads": 0, "items": 0}
+    assert body["changed"] == {"hosts": 1, "threads": 0, "items": 0, "skipped": 0}
 
 
 def test_only_the_owner_reads_and_only_bridges_publish(live):

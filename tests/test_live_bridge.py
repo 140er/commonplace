@@ -277,7 +277,7 @@ def test_rows_the_hub_refuses_do_not_block_the_rest(bots_hub, tmp_path):
     fake.items.append(
         {"thread": "unknown-thread", "id": "x", "kind": "assistant", "text": "orphan"}
     )
-    b.tick()  # refused (unknown thread): dropped, not retried forever
+    b.tick()  # the hub skips items of a thread it never saw; nothing is retried
     assert not b.backlog
     fake.items.append(
         {
@@ -345,3 +345,44 @@ def test_a_refused_row_drops_alone(bots_hub, tmp_path, monkeypatch):
     assert b.tick() == 6  # the thread and five good items
     assert not b.backlog
     assert len(h.get(h.owner, "/api/live/thread?id=mac/t1")[1]["items"]) == 5
+
+
+def test_a_transcript_without_entrypoint_is_given_up_then_rechecked(tmp_path):
+    project = tmp_path / "p"
+    project.mkdir()
+    path = project / "s.jsonl"
+    path.write_text(json.dumps({"type": "queue-operation"}) + "\n")
+    source = bridge.ClaudeSource(str(tmp_path))
+    now = time.time()
+    assert source.poll(now) == ([], [])
+    assert source.poll(now + 601) == ([], [])  # ten minutes without an entrypoint: given up
+    assert source.files[str(path)]["skip"] == "unknown"
+    with path.open("a") as fh:
+        fh.write(
+            json.dumps(
+                {"type": "user", "entrypoint": "cli", "uuid": "u", "message": {"content": "hi"}}
+            )
+            + "\n"
+        )
+    threads, items = source.poll(now + 602)
+    assert [t["id"] for t in threads] == ["cc:s"] and [i["text"] for i in items] == ["hi"]
+
+
+def test_a_delivered_id_that_cannot_be_saved_is_not_sent(bots_hub, tmp_path, monkeypatch):
+    h = bots_hub
+    token = h.hub.token(
+        "live-bridge:mac", profile="slim", scopes=["agents:publish"], trust="trusted"
+    )
+    fake = FakeT3()
+    b = bridge.Bridge(
+        f"http://127.0.0.1:{h.hub.port}", token, "mac", "Mac", t3=fake, state_dir=tmp_path
+    )
+    b.tick()
+    h.post(h.owner, "/api/live/send", {"thread": "mac/t1", "text": "later"})
+
+    def disk_full():
+        raise OSError("disk full")
+
+    monkeypatch.setattr(b, "_save_delivered", disk_full)
+    assert b.deliver_once(wait=0) == 1
+    assert fake.sent == [] and not b.delivered  # left for the next offer, not marked as sending
