@@ -142,8 +142,11 @@ def install(gateway) -> None:
             return
         host = str(data.get("host") or "").strip().lower()
         label = str(data.get("label") or "").strip()
-        if not HOST_RE.match(host) or not LABEL_RE.match(label):
+        if not HOST_RE.match(host):
             send_json(h, 400, {"error": "Host: a-z, 0-9 and -, up to 40"})
+            return
+        if not LABEL_RE.match(label):
+            send_json(h, 400, {"error": "Label: letters, digits, space . _ -, up to 40"})
             return
         send_json(h, 201, create(gateway.db, principal, host, label))
 

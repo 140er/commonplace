@@ -190,8 +190,8 @@ def test_a_failed_publish_is_retried_not_lost(bots_hub, monkeypatch, tmp_path):
     assert [i["id"] for i in items] == ["m1"]
 
 
-def test_vanished_t3_threads_are_settled(monkeypatch):
-    source = bridge.T3Source("t3", "/nonexistent")
+def test_vanished_t3_threads_are_settled(monkeypatch, tmp_path):
+    source = bridge.T3Source("t3", "/nonexistent", state_dir=tmp_path)
     shells = [
         {
             "projects": [],
@@ -262,3 +262,37 @@ def test_env_values_with_quotes_round_trip(tmp_path):
     path = tmp_path / "env"
     path.write_text(service.render_env({"COMMONPLACE_LIVE_LABEL": "Jeffrey's Mac"}))
     assert bridge.read_env_file(path) == {"COMMONPLACE_LIVE_LABEL": "Jeffrey's Mac"}
+
+
+def test_rows_the_hub_refuses_do_not_block_the_rest(bots_hub, tmp_path):
+    h = bots_hub
+    token = h.hub.token(
+        "live-bridge:mac", profile="slim", scopes=["agents:publish"], trust="trusted"
+    )
+    fake = FakeT3()
+    b = bridge.Bridge(
+        f"http://127.0.0.1:{h.hub.port}", token, "mac", "Mac", t3=fake, state_dir=tmp_path
+    )
+    b.tick()
+    fake.items.append(
+        {"thread": "unknown-thread", "id": "x", "kind": "assistant", "text": "orphan"}
+    )
+    b.tick()  # refused (unknown thread): dropped, not retried forever
+    assert not b.backlog
+    fake.items.append(
+        {
+            "thread": "t1",
+            "id": "m2",
+            "ordinal": 2,
+            "kind": "assistant",
+            "text": "next",
+            "state": "completed",
+            "title": "",
+            "at": "",
+        }
+    )
+    fake.items = [i for i in fake.items if i["thread"] == "t1"]
+    assert b.tick() == 1
+
+    restarted = bridge.T3Source("t3", "/nonexistent", state_dir=tmp_path)
+    assert restarted.published == {}  # settled threads are not settled again after a restart

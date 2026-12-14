@@ -176,17 +176,30 @@ def t3_item(entry: dict) -> dict | None:
 
 
 class T3Source:
-    def __init__(self, cli: str, home: str):
+    def __init__(self, cli: str, home: str, state_dir=None):
+        self.state_dir = Path(state_dir or Path.home() / ".commonplace" / "live")
         self.cli = shlex.split(cli)
         self.home = Path(home).expanduser()
         self.token = None
         self.origin = None
         self.projects: dict = {}
         self.seen_updated: dict = {}
-        self.published: dict = {}  # thread id -> last row sent, to settle vanished threads
+        # thread id -> last row sent, to settle vanished threads; on disk so a thread that
+        # vanished while the bridge was down is settled after a restart too.
+        self.published: dict = self._load_published()
+
+    def _published_file(self) -> Path:
+        return self.state_dir / "t3-published.json"
+
+    def _load_published(self) -> dict:
+        try:
+            data = json.loads(self._published_file().read_text())
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
 
     def _state_file(self) -> Path:
-        return Path.home() / ".commonplace" / "live" / "t3-session.json"
+        return self.state_dir / "t3-session.json"
 
     def _runtime_origin(self):
         state = self.home / "userdata" / "server-runtime.json"
@@ -297,6 +310,11 @@ class T3Source:
         for gone in set(self.published) - set(current):
             # Deleted, or older than the window: its last state must not stay "running".
             threads.append({**self.published[gone], "status": "settled", "detail": ""})
+        if set(current) != set(self.published):
+            try:
+                _write_private(self._published_file(), json.dumps(current))
+            except OSError as exc:
+                log.warning("could not save published threads: %s", exc)
         self.published = current
         return threads, items
 
@@ -312,13 +330,18 @@ class T3Source:
         return out
 
     def send(self, native_id: str, text: str):
-        out = subprocess.run(
-            [*self.cli, "thread", "send", native_id, "-"],
-            input=text,
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
+        try:
+            out = subprocess.run(
+                [*self.cli, "thread", "send", native_id, "-"],
+                input=text,
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+        except subprocess.TimeoutExpired:
+            raise RuntimeError(
+                "no answer from T3 in 60 s; it may still arrive, check the thread"
+            ) from None
         if out.returncode != 0:
             raise RuntimeError((out.stderr or out.stdout).strip()[:300] or "t3 thread send failed")
 
@@ -595,7 +618,16 @@ class Bridge:
                 "threads": [r for _, _, r in bt],
                 "items": [r for _, _, r in bi],
             }
-            _request(self.hub + "/api/live/publish", method="POST", token=self.token, body=body)
+            try:
+                _request(self.hub + "/api/live/publish", method="POST", token=self.token, body=body)
+            except HttpError as exc:
+                if exc.status not in (400, 413):
+                    raise  # network trouble, 5xx, 429: keep the rows and retry next tick
+                # The hub refuses these rows for good; retrying them would block the rest.
+                log.warning("hub refused %d rows: %s", len(bt) + len(bi), exc)
+                for k, _, _ in bt + bi:
+                    self.backlog.pop(k, None)
+                continue
             for k, digest, _ in bt + bi:
                 self.sent[k] = digest
                 if self.backlog.get(k, (None,))[0] == digest:

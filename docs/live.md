@@ -42,7 +42,9 @@ command -v python3 >/dev/null && curl -fsSL 'https://app.cmmn.dev/api/live/insta
 The code works once, for 10 minutes. Redeeming it mints the host's bridge connection
 (`agents:publish` only, trusted) and starts the bridge as a user service (launchd on macOS,
 systemd on Linux); it finds the T3 CLI itself (`t3-mac` with `~/.t3-mac`, else `t3`). Adding a
-host again replaces its bridge. Nothing else asks for approval on the machine.
+host again replaces its bridge. Nothing else asks for approval on the machine. The code travels
+in the URL, so proxy access logs may hold it; it is spent on first use and expires after 10
+minutes. If the install stops halfway, add the host again (that also revokes the unused bridge).
 
 The bridge reads with its own read-only T3 session (`orchestration:read`, sent only to the
 local T3 server); delivering a message runs `t3 thread send`, which signs in as the machine's

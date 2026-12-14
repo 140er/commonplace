@@ -327,10 +327,13 @@ class LiveStore:
         result = {"thread_id": tid, "item_id": row["item_id"], "signal": None}
         if kind in ("assistant", "user") and row["text"]:
             line = _short(row["text"])
-            conn.execute(
-                "UPDATE live_threads SET last_text=?, rev=? WHERE id=? AND last_text<>?",
-                (line, self._next_rev(conn), tid, line),
-            )
+            if conn.execute(
+                "SELECT 1 FROM live_threads WHERE id=? AND last_text<>?", (tid, line)
+            ).fetchone():
+                conn.execute(
+                    "UPDATE live_threads SET last_text=?, rev=? WHERE id=?",
+                    (line, self._next_rev(conn), tid),
+                )
         if kind == "assistant" and state != "running":
             name, rest = signal_of(row["text"])
             was = old is not None and old["state"] != "running" and old["text"] == row["text"]
