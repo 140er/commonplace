@@ -22,7 +22,7 @@ def add_parsers(sub) -> None:
     s.add_argument("--hub", required=True, help="e.g. https://app.cmmn.dev")
     s.add_argument("--host", required=True, help="host id, e.g. mac or t3code-home")
     s.add_argument("--label", default="")
-    s.add_argument("--t3", default="t3", help="T3 CLI command, or off")
+    s.add_argument("--t3", default="auto", help="T3 CLI command, auto, or off")
     s.add_argument("--t3-home", default="", help="T3 data dir (default: $T3CODE_HOME or ~/.t3)")
     s.add_argument("--no-claude", action="store_true", help="do not follow Claude Code transcripts")
     s.add_argument("--service", choices=("auto", "launchd", "systemd"), default="auto")

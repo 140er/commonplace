@@ -184,3 +184,68 @@ def test_a_failed_publish_is_retried_not_lost(bots_hub, monkeypatch):
     assert b.tick() == 2
     items = h.get(h.owner, "/api/live/thread?id=mac/t1")[1]["items"]
     assert [i["id"] for i in items] == ["m1"]
+
+
+def test_vanished_t3_threads_are_settled(monkeypatch):
+    source = bridge.T3Source("t3", "/nonexistent")
+    shells = [
+        {
+            "projects": [],
+            "threads": [{"id": "a", "status": "running", "updatedAt": "2026-12-14T10:00:00Z"}],
+        },
+        {"projects": [], "threads": []},
+    ]
+    monkeypatch.setattr(
+        source, "_get", lambda path: shells.pop(0) if "shell" in path else {"projection": {}}
+    )
+    first, _ = source.poll(time.time())
+    assert first[0]["status"] == "running"
+    second, _ = source.poll(time.time())
+    assert [(t["id"], t["status"]) for t in second] == [("a", "settled")]
+
+
+def test_items_are_batched_under_the_body_cap(bots_hub, monkeypatch):
+    h = bots_hub
+    token = h.hub.token(
+        "live-bridge:mac", profile="slim", scopes=["agents:publish"], trust="trusted"
+    )
+    fake = FakeT3()
+    fake.items = [
+        {
+            "thread": "t1",
+            "id": f"m{n}",
+            "ordinal": n,
+            "kind": "tool",
+            "text": "x" * 8000,
+            "state": "completed",
+            "title": "",
+            "at": "",
+        }
+        for n in range(200)
+    ]
+    b = bridge.Bridge(f"http://127.0.0.1:{h.hub.port}", token, "mac", "Mac", t3=fake)
+    assert b.tick() == 201
+    assert len(h.get(h.owner, "/api/live/thread?id=mac/t1&limit=1000")[1]["items"]) == 200
+
+
+def test_a_lost_ack_does_not_send_twice(bots_hub):
+    h = bots_hub
+    token = h.hub.token(
+        "live-bridge:mac", profile="slim", scopes=["agents:publish"], trust="trusted"
+    )
+    fake = FakeT3()
+    b = bridge.Bridge(f"http://127.0.0.1:{h.hub.port}", token, "mac", "Mac", t3=fake)
+    b.tick()
+    sent = h.post(h.owner, "/api/live/send", {"thread": "mac/t1", "text": "once"})[1]["message"]
+    b.delivered[sent["id"]] = (True, "")  # as if delivered and the ack was lost
+    assert b.deliver_once(wait=0) == 1
+    assert fake.sent == []
+    assert h.get(h.owner, "/api/live/thread?id=mac/t1")[1]["outbox"][0]["state"] == "delivered"
+
+
+def test_env_values_with_quotes_round_trip(tmp_path):
+    from commonplace.live import service
+
+    path = tmp_path / "env"
+    path.write_text(service.render_env({"COMMONPLACE_LIVE_LABEL": "Jeffrey's Mac"}))
+    assert bridge.read_env_file(path) == {"COMMONPLACE_LIVE_LABEL": "Jeffrey's Mac"}

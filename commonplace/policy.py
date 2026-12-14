@@ -235,8 +235,9 @@ _UNTRUSTED_BLOCKED = frozenset(
         "admin",
     }
 )
-# Messaging an agent runs work on the owner's machines: trusted connections only.
-_STANDARD_BLOCKED = frozenset({"memory:delete", "agents:send", "admin"})
+# Messaging an agent runs work on the owner's machines, and a bridge speaks for a machine's
+# agents (status, signals): trusted connections only.
+_STANDARD_BLOCKED = frozenset({"memory:delete", "agents:send", "agents:publish", "admin"})
 # Tools that change what someone else wrote. Untrusted tokens only add.
 _UPDATES = frozenset(
     {

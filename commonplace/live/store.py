@@ -80,6 +80,7 @@ CREATE TABLE IF NOT EXISTS live_items (
     PRIMARY KEY (thread_id, item_id)
 );
 CREATE INDEX IF NOT EXISTS live_items_rev ON live_items(rev);
+CREATE INDEX IF NOT EXISTS live_items_thread_rev ON live_items(thread_id, rev);
 CREATE INDEX IF NOT EXISTS live_items_order ON live_items(thread_id, ordinal);
 CREATE TABLE IF NOT EXISTS live_outbox (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -387,7 +388,8 @@ class LiveStore:
                 + " ORDER BY updated_at DESC LIMIT ?",
                 (limit,),
             ).fetchall()
-        return [_thread(r) for r in rows]
+            offline = _offline(conn, time.time())
+        return [_thread(r, offline) for r in rows]
 
     def thread(self, tid: str) -> dict:
         with self._lock:
@@ -397,9 +399,10 @@ class LiveStore:
                 if conn is None
                 else conn.execute("SELECT * FROM live_threads WHERE id=?", (tid,)).fetchone()
             )
+            offline = set() if row is None else _offline(conn, time.time())
         if row is None:
             raise Missing(tid)
-        return _thread(row)
+        return _thread(row, offline)
 
     def items(self, tid: str, *, after_rev=0, limit=200, tail=False) -> list:
         """Items of a thread in source order. ``tail`` returns the newest ``limit``."""
@@ -444,6 +447,7 @@ class LiveStore:
                 if thread
                 else []
             )
+            offline = _offline(conn, now)
             outbox = conn.execute(
                 "SELECT * FROM live_outbox WHERE rev>?"
                 + (" AND thread_id=?" if thread else "")
@@ -462,7 +466,7 @@ class LiveStore:
         return {
             "rev": rev,
             "hosts": [_host(r, now) for r in hosts],
-            "threads": [_thread(r) for r in threads],
+            "threads": [_thread(r, offline) for r in threads],
             "items": [_item(r) for r in items],
             "outbox": [_outbox(r) for r in outbox],
         }
@@ -586,10 +590,22 @@ def _host(row, now) -> dict:
     }
 
 
-def _thread(row) -> dict:
+def _offline(conn, now) -> set:
+    return {
+        r["host"]
+        for r in conn.execute(
+            "SELECT host FROM live_hosts WHERE seen_at < ?", (now - HOST_OFFLINE_S,)
+        ).fetchall()
+    }
+
+
+def _thread(row, offline=frozenset()) -> dict:
     data = dict(row)
     data["can_send"] = bool(data["can_send"])
     data["archived"] = bool(data["archived"])
+    if data["host"] in offline and data["status"] in ("running", "waiting"):
+        # Nobody reports this thread any more; its last state cannot be trusted.
+        data["status"], data["detail"] = "unknown", "host offline"
     return data
 
 

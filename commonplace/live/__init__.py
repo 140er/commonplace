@@ -4,11 +4,12 @@ Bridges on each host (``commonplace live bridge``) publish their threads; the ow
 follows them over SSE and agents use ``live_status`` / ``live_read`` / ``live_send``.
 """
 
-from commonplace.live import routes, tools  # noqa: F401  (tools register at import)
+from commonplace.live import pairing, routes, tools  # noqa: F401  (tools register at import)
 
 
 def install(gateway):
     if getattr(gateway, "live_installed", False):
         return
     routes.install(gateway)
+    pairing.install(gateway)
     gateway.live_installed = True

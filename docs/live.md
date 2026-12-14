@@ -21,8 +21,9 @@ T3 server / Claude Code transcripts ──► commonplace live bridge (per host,
 | T3 threads (Mac, t3code-home) | running, waiting, idle, error, settled | yes | yes |
 | Claude Code sessions not run by T3 (desktop app, terminal) | running while the transcript is written | yes | no |
 
-Item text is redacted for secrets before storage. The mirror keeps the newest 2,000 items per
-thread; the host keeps the full record. Only the workspace owner, and the owner's tokens with
+The mirror is a live view, not memory: item text is redacted for secrets and capped (8,000
+characters from the bridge, 20,000 stored), and the newest 2,000 items per thread are kept. The
+host keeps the full record, and verbatim transcripts reach memory through sync. Only the workspace owner, and the owner's tokens with
 `threads:read`, can read it.
 
 **Signals.** An assistant message that starts with `INFO:`, `NEEDS-JEFFREY:` or `DONE:` becomes
@@ -31,25 +32,23 @@ the thread's signal. It shows on the Live page, in `live_status`, and as an `age
 
 ## Set up a host
 
-1. Create a bridge connection on the hub (operator shell):
+On the Live page, click **+**, type a host name (`mac`, `t3code-home`) and **Add**. Run the
+command it shows on that machine:
 
-   ```bash
-   commonplace token add live-bridge:mac --workspace WS --client other \
-     --scopes agents:publish --trust trusted > bridge.token
-   ```
+```bash
+curl -fsSL 'https://app.cmmn.dev/api/live/install?code=…' | sh
+```
 
-2. On the host, install and start the bridge (launchd on macOS, systemd on Linux). The token is
-   read from stdin, never from the command line:
+The code works once, for 10 minutes. Redeeming it mints the host's bridge connection
+(`agents:publish` only, trusted) and starts the bridge as a user service (launchd on macOS,
+systemd on Linux); it finds the T3 CLI itself (`t3-mac` with `~/.t3-mac`, else `t3`). Adding a
+host again replaces its bridge. Nothing else asks for approval on the machine.
 
-   ```bash
-   commonplace live install --hub https://app.cmmn.dev --host mac --label Mac \
-     --t3 t3-mac --t3-home ~/.t3-mac < bridge.token
-   ```
-
-   Without a Commonplace install, run the copied file directly:
-   `python3 -I bridge.py --env-file bridge.env` (see the top of `commonplace/live/bridge.py`).
-   The bridge issues its own scoped T3 session (`orchestration:read`, `orchestration:operate`)
-   and keeps it in `~/.commonplace/live/` (mode 0600). Logs: `~/.commonplace/live/bridge.log`.
+The bridge issues its own read-only T3 session (`orchestration:read`, sent only to the local
+T3 server) and keeps it in `~/.commonplace/live/` (mode 0600). Logs:
+`~/.commonplace/live/bridge.log`. Operators can do the same by hand:
+`commonplace token add live-bridge:mac --workspace WS --client other --scopes agents:publish
+--trust trusted | commonplace live install --hub https://app.cmmn.dev --host mac`.
 
 | Host | `--host` | `--t3` | `--t3-home` |
 |---|---|---|---|

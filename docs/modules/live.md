@@ -7,6 +7,8 @@
 
   - The host bridge (`bridge.py`, standard library only, `commonplace live bridge`): it reads the local T3 server (`/api/orchestration/shell`, `/threads/<id>/bounded`) with a T3 session it issues itself, follows standalone Claude Code transcripts, publishes changes and delivers queued messages with `t3 thread send`; `service.py` / `commonplace live install` set it up as a launchd agent or systemd user unit.
 
+  - One-click host pairing (`pairing.py`): `POST /api/live/hosts` (signed-in owner) returns a one-time `curl … | sh` command; `GET /api/live/install?code=` (public, the code is the credential, 10 minutes, once) mints the host's bridge connection and answers the install script; `GET /api/live/bridge.py` serves the bridge program. Table `live_pairings` in the control database stores code hashes only.
+
   - The `#/live` page (`deck-live.js`, `deck-live.css`): hosts and threads with live status, a thread's timeline and the composer, fed by one SSE stream.
 
 - **Promises:**
@@ -17,7 +19,9 @@
 
   - Item text is redacted before storage and capped; the mirror keeps the newest 2,000 items per thread (the host keeps the full record). Events (`agent.signal`) carry the signal name, title and host only.
 
-  - The bridge never sends a cursor forward before the hub accepted the batch, so a failed publish is retried, not lost.
+  - The bridge keeps rows the hub has not accepted in a bounded backlog and retries them, so a failed publish is not lost; batches stay under the hub's request cap; a message is sent into a thread at most once per bridge run, even when its acknowledgement is lost. The bridge sends its T3 session token only to a loopback T3 server.
+
+  - A thread whose host stopped publishing reads as `unknown` (`host offline`), never as still running; a T3 thread that vanishes from the host is published once more as `settled`.
 
 - **How it fails:**
 

@@ -294,3 +294,58 @@ def test_stream_count_is_capped(live, monkeypatch):
     h = live
     monkeypatch.setattr(routes, "MAX_STREAMS", 0)
     assert h.get(h.owner, "/api/live/stream?after=0")[0] == 429
+
+
+def test_offline_host_threads_read_as_unknown(live, monkeypatch):
+    h = live
+    publish(h)
+    real = time.time
+    monkeypatch.setattr(live_store.time, "time", lambda: real() + live_store.HOST_OFFLINE_S + 5)
+    thread = h.get(h.owner, "/api/live")[1]["threads"][0]
+    assert (thread["status"], thread["detail"]) == ("unknown", "host offline")
+    status, _ = h.hub.call(h.chief, "live_status")
+    assert status["threads"] == []  # not reported as active to Chief
+
+
+def test_publish_needs_a_trusted_bridge(live):
+    from commonplace.policy import Policy
+
+    assert not Policy.build(profile="slim", scopes=["agents:publish"], trust="standard").has_scope(
+        "agents:publish"
+    )
+
+
+def test_one_click_pairing(live, monkeypatch):
+    from commonplace import urls
+
+    h = live
+    monkeypatch.setattr(urls, "APP_URL", f"http://127.0.0.1:{h.hub.port}")
+    assert h.post(h.member, "/api/live/hosts", {"host": "mac"})[0] == 403
+    assert h.post(h.chief, "/api/live/hosts", {"host": "mac"})[0] == 403  # people only
+    assert h.post(h.owner, "/api/live/hosts", {"host": "Bad Host"})[0] == 400
+    status, body, _ = h.post(h.owner, "/api/live/hosts", {"host": "studio", "label": "Studio"})
+    assert status == 201 and body["command"].startswith("curl -fsSL '")
+    path = body["command"].split("'")[1].split(str(h.hub.port), 1)[1]
+    conn = http.client.HTTPConnection("127.0.0.1", h.hub.port, timeout=10)
+    conn.request("GET", path)
+    response = conn.getresponse()
+    script = response.read().decode()
+    assert response.status == 200 and "--install --env-file" in script
+    token = script.split("COMMONPLACE_LIVE_TOKEN='", 1)[1].split("'", 1)[0]
+    assert publish(h, token=token, host="studio")[0] == 200
+    conn = http.client.HTTPConnection("127.0.0.1", h.hub.port, timeout=10)
+    conn.request("GET", path)  # the code works once
+    assert conn.getresponse().status == 404
+    # Pairing the host again replaces its bridge.
+    body = h.post(h.owner, "/api/live/hosts", {"host": "studio"})[1]
+    path = body["command"].split("'")[1].split(str(h.hub.port), 1)[1]
+    conn = http.client.HTTPConnection("127.0.0.1", h.hub.port, timeout=10)
+    conn.request("GET", path)
+    fresh = (
+        conn.getresponse().read().decode().split("COMMONPLACE_LIVE_TOKEN='", 1)[1].split("'", 1)[0]
+    )
+    assert publish(h, token=token, host="studio")[0] == 401
+    assert publish(h, token=fresh, host="studio")[0] == 200
+    conn = http.client.HTTPConnection("127.0.0.1", h.hub.port, timeout=10)
+    conn.request("GET", "/api/live/bridge.py")
+    assert b"def install_service" in conn.getresponse().read()

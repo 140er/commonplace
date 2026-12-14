@@ -99,3 +99,9 @@
   .deck-live .lv-send { height: 44px; }
   .deck-live .lv-compose textarea { font-size: 16px; }
 }
+.deck-live .lv-plus { width: 28px; height: 28px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: inherit; font-size: 16px; line-height: 1; cursor: pointer; }
+.deck-live .lv-add { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.deck-live .lv-add input { flex: 1; min-width: 0; height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: inherit; }
+.deck-live .lv-add button { height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
+.deck-live .lv-cmd { flex: 1; min-width: 0; font-size: 12px; word-break: break-all; user-select: all; }
+.deck-live .lv-add .lv-err { flex-basis: 100%; margin: 0; }

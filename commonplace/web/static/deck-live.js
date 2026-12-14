@@ -40,8 +40,17 @@ export function sortThreads(threads) {
   return [...rows(threads)].sort((a, b) => rank(a) - rank(b) || stamp(b.updated_at) - stamp(a.updated_at) || String(a.id).localeCompare(String(b.id)));
 }
 
-/** Visible threads grouped by host: online hosts first, then by label. Archived threads are hidden. */
-export function groupThreads({ hosts = [], threads = [] } = {}, filter = 'all') {
+const OFFLINE_MS = 90000;
+/** A host is online while it published within the last 90 s (the server's own flag can be stale in an open page). */
+export function hostOnline(host, now = Date.now()) {
+  if (host?.online !== true) return false;
+  const seen = Date.parse(host.seen_at || '');
+  return Number.isNaN(seen) || now - seen <= OFFLINE_MS;
+}
+
+/** Visible threads grouped by host: online hosts first, then by label. Archived threads are hidden.
+ * A thread of an offline host cannot be known to run, so it shows as unknown. */
+export function groupThreads({ hosts = [], threads = [] } = {}, filter = 'all', now = Date.now()) {
   const known = new Map(rows(hosts).map(host => [String(host.host), host]));
   const groups = new Map();
   for (const thread of sortThreads(threads)) {
@@ -49,9 +58,10 @@ export function groupThreads({ hosts = [], threads = [] } = {}, filter = 'all') 
     const id = String(thread.host ?? '');
     if (!groups.has(id)) {
       const host = known.get(id) || { host: id, label: id, online: false };
-      groups.set(id, { host: id, label: host.label || host.host || 'Machine', online: host.online === true, threads: [] });
+      groups.set(id, { host: id, label: host.label || host.host || 'Machine', online: hostOnline(host, now), threads: [] });
     }
-    groups.get(id).threads.push(thread);
+    const group = groups.get(id);
+    group.threads.push(!group.online && ['running', 'waiting'].includes(thread.status) ? { ...thread, status: 'unknown' } : thread);
   }
   return [...groups.values()].sort((a, b) => Number(b.online) - Number(a.online) || a.label.localeCompare(b.label));
 }
@@ -89,9 +99,16 @@ export function rowHTML(thread, selected = '') {
     + `<span class="lv-row-sub">${thread.project && thread.title ? `<span class="lv-proj">${e(thread.project)}</span>` : ''}<span class="lv-last">${e(firstLine(thread.last_text))}</span></span></span></a>`;
 }
 
-export function listHTML({ hosts = [], threads = [], filter = 'all', selected = '', state = 'ready' } = {}) {
+/** The Add host strip: a host-name form, then the one-time install command. */
+export function addHTML(add) {
+  if (!add) return '';
+  if (add.command) return `<div class="lv-add"><code class="lv-cmd">${e(add.command)}</code><button type="button" data-lv="copy">${add.copied ? 'Copied' : 'Copy'}</button></div>`;
+  return `<form class="lv-add" data-lv-form="add"><input name="host" required maxlength="40" pattern="[a-z0-9][a-z0-9-]*" placeholder="Host name" aria-label="Host name" value="${e(add.host || '')}"><button type="submit"${add.busy ? ' disabled' : ''}>Add</button>${add.error ? `<p class="lv-err" role="alert">${e(add.error)}</p>` : ''}</form>`;
+}
+
+export function listHTML({ hosts = [], threads = [], filter = 'all', selected = '', state = 'ready', add = null } = {}) {
   const seg = ['active', 'all'].map(id => `<button type="button" data-lv="filter" data-filter="${id}" aria-pressed="${filter === id}">${id === 'active' ? 'Active' : 'All'}</button>`).join('');
-  const bar = `<header class="lv-bar"><div class="lv-seg" role="group" aria-label="Filter">${seg}</div></header>`;
+  const bar = `<header class="lv-bar"><button type="button" class="lv-plus" data-lv="add" aria-label="Add host" aria-expanded="${add ? 'true' : 'false'}">+</button><div class="lv-seg" role="group" aria-label="Filter">${seg}</div></header>${addHTML(add)}`;
   if (state === 'forbidden') return `<p class="lv-note">Owner only</p>`;
   if (state === 'error') return `${bar}<p class="lv-note" role="alert">Could not load. <button type="button" class="lv-link" data-lv="retry">Retry</button></p>`;
   if (state === 'loading') return `${bar}<p class="lv-note" role="status">Loading…</p>`;
@@ -137,14 +154,14 @@ function styles(doc) {
 
 // The last list, kept across mounts: opening a thread changes the route and remounts the screen, and the list should not blink.
 let lastList = null;
-const SHELL = '<div class="lv"><aside class="lv-list"></aside><section class="lv-thread"><header class="lv-head"></header><div class="lv-log" role="log" aria-live="polite"></div><form class="lv-compose" hidden><textarea name="text" rows="1" aria-label="Message"></textarea><button type="submit" class="lv-send">Send</button><p class="lv-err" role="alert" hidden></p></form></section></div>';
+const SHELL = '<div class="lv"><aside class="lv-list"></aside><section class="lv-thread"><header class="lv-head"></header><div class="lv-log" role="log" aria-live="off"></div><form class="lv-compose" hidden><textarea name="text" rows="1" aria-label="Message"></textarea><button type="submit" class="lv-send">Send</button><p class="lv-err" role="alert" hidden></p></form></section></div>';
 
 /** Mount the screen. One EventSource at a time: the list stream, or the stream of the open thread (which also carries the list). */
 export function mount(context) {
   const { root, api } = context, doc = root.ownerDocument || globalThis.document;
   const Source = context.EventSource || globalThis.EventSource;
   styles(doc);
-  const view = { rev: 0, hosts: lastList?.hosts || [], threads: lastList?.threads || [], state: lastList ? 'ready' : 'loading', filter: 'all', selected: liveId(context.route), thread: null, items: [], outbox: [], open: new Set(), posting: false };
+  const view = { rev: 0, hosts: lastList?.hosts || [], threads: lastList?.threads || [], state: lastList ? 'ready' : 'loading', filter: 'all', add: null, selected: liveId(context.route), thread: null, items: [], outbox: [], open: new Set(), posting: false };
   let stopped = false, epoch = 0, source = null, retry = null, ticker = null, drawnList = '', drawnHead = '';
   const cells = new Map();
   root.classList.add('deck-live');
@@ -290,7 +307,22 @@ export function mount(context) {
     if (!target) return;
     if (target.dataset.lv === 'filter') { view.filter = target.dataset.filter === 'active' ? 'active' : 'all'; paint(); }
     if (target.dataset.lv === 'retry') { view.state = 'loading'; paint(); void load(); }
+    if (target.dataset.lv === 'add') { view.add = view.add ? null : {}; paint(); root.querySelector('.lv-add input')?.focus?.(); }
+    if (target.dataset.lv === 'copy' && view.add?.command) {
+      void globalThis.navigator?.clipboard?.writeText(view.add.command).then(() => { view.add = { ...view.add, copied: true }; paint(); }, () => {});
+    }
   };
+  async function addHost(form) {
+    const host = String(form.elements?.host?.value || '').trim().toLowerCase();
+    view.add = { host, busy: true }; paint();
+    try {
+      const answer = await api('/api/live/hosts', { method: 'POST', body: { host } });
+      view.add = { command: answer.command };
+    } catch (error) {
+      view.add = { host, error: error?.message || 'Could not add' };
+    }
+    paint();
+  }
   const onToggle = event => {
     const id = event.target?.dataset?.open;
     if (!id) return;
@@ -298,7 +330,10 @@ export function mount(context) {
     // Keep the cached markup in step so the next repaint does not fold it again.
     for (const [key, cell] of cells) if (key === `i:${id}`) { const item = view.items.find(row => String(row.id) === id); if (item) cell.html = itemHTML(item, view.open); }
   };
-  const onSubmit = event => { if (event.target?.classList?.contains('lv-compose')) { event.preventDefault(); void send(); } };
+  const onSubmit = event => {
+    if (event.target?.dataset?.lvForm === 'add') { event.preventDefault(); void addHost(event.target); return; }
+    if (event.target?.classList?.contains('lv-compose')) { event.preventDefault(); void send(); }
+  };
   const onKey = event => {
     if (event.target?.name !== 'text' || !event.target.closest?.('.lv-compose')) return;
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void send(); }

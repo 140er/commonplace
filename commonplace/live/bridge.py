@@ -29,6 +29,7 @@ import json
 import logging
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import threading
@@ -45,6 +46,7 @@ THREAD_WINDOW_S = 3 * 86400  # publish threads touched in the last three days
 CLAUDE_WINDOW_S = 6 * 3600  # follow Claude Code transcripts touched in the last six hours
 CLAUDE_RUNNING_S = 45  # a transcript written this recently is a running session
 MAX_TEXT = 8000
+MAX_BATCH_BYTES = 384 << 10  # well under the hub's 1 MiB request cap
 MAX_BACKLOG = 20_000  # unpublished rows kept for retry
 MAX_SENT = 50_000  # digests kept before pruning
 MAX_READ = 4 << 20  # bytes of one transcript read per tick
@@ -181,6 +183,7 @@ class T3Source:
         self.origin = None
         self.projects: dict = {}
         self.seen_updated: dict = {}
+        self.published: dict = {}  # thread id -> last row sent, to settle vanished threads
 
     def _state_file(self) -> Path:
         return Path.home() / ".commonplace" / "live" / "t3-session.json"
@@ -188,9 +191,12 @@ class T3Source:
     def _runtime_origin(self):
         state = self.home / "userdata" / "server-runtime.json"
         try:
-            return json.loads(state.read_text())["origin"]
+            origin = json.loads(state.read_text())["origin"]
         except (OSError, ValueError, KeyError):
             return None
+        host = urllib.parse.urlsplit(origin).hostname or ""
+        # The session token only ever goes to this machine's own T3 server.
+        return origin if host in ("127.0.0.1", "localhost", "::1") else None
 
     def _issue(self):
         out = subprocess.run(
@@ -201,8 +207,6 @@ class T3Source:
                 "issue",
                 "--scope",
                 "orchestration:read",
-                "--scope",
-                "orchestration:operate",
                 "--ttl",
                 T3_TOKEN_TTL,
                 "--label",
@@ -289,6 +293,11 @@ class T3Source:
                 log.warning("thread %s: %s", t["id"], exc)
         alive = {t["id"] for t in shell.get("threads") or []}
         self.seen_updated = {k: v for k, v in self.seen_updated.items() if k in alive}
+        current = {t["id"]: t for t in threads}
+        for gone in set(self.published) - set(current):
+            # Deleted, or older than the window: its last state must not stay "running".
+            threads.append({**self.published[gone], "status": "settled", "detail": ""})
+        self.published = current
         return threads, items
 
     def items(self, native_id):
@@ -396,6 +405,7 @@ class ClaudeSource:
                 state["offset"] += len(data)
             return out
         state["offset"] += end + 1
+        start = state["offset"] - end - 1
         for raw in data[: end + 1].splitlines():
             try:
                 rec = json.loads(raw)
@@ -427,6 +437,9 @@ class ClaudeSource:
                 if item["kind"] == "user" and not state["title"]:
                     state["title"] = " ".join(item["text"].split())[:120]
                 out.append(item)
+        if state["skip"] is None:  # no entrypoint yet: read these lines again next time
+            state["offset"], state["n"] = start, 0
+            return []
         return out
 
     @staticmethod
@@ -490,6 +503,7 @@ class Bridge:
         # Rows read from a source but not yet accepted by the hub. Sources move their own
         # cursors as they read, so a failed publish keeps its rows here and retries them.
         self.backlog: dict = {}
+        self.delivered: dict = {}  # outbox id -> (ok, detail), so a re-offer is not re-sent
         self.last_publish = 0.0
         self.stop = threading.Event()
 
@@ -537,8 +551,16 @@ class Bridge:
         fresh_items = [(k, d, r) for k, (d, r) in pending if k[0] == "i"]
         # Threads first, then items in chunks the hub accepts.
         batches = [(fresh_threads, [])]
-        for start in range(0, len(fresh_items), 500):
-            batches.append(([], fresh_items[start : start + 500]))
+        chunk, size = [], 0
+        for entry in fresh_items:
+            weight = len(json.dumps(entry[2], ensure_ascii=False).encode()) + 16
+            if chunk and (size + weight > MAX_BATCH_BYTES or len(chunk) >= 500):
+                batches.append(([], chunk))
+                chunk, size = [], 0
+            chunk.append(entry)
+            size += weight
+        if chunk:
+            batches.append(([], chunk))
         sent = 0
         for bt, bi in batches:
             body = {
@@ -563,23 +585,44 @@ class Bridge:
         url = f"{self.hub}/api/live/outbox?host={urllib.parse.quote(self.host)}&wait={wait}"
         messages = _request(url, token=self.token, timeout=wait + 15).get("messages") or []
         for msg in messages:
-            ok, detail = True, ""
-            try:
-                if self.t3 is None:
-                    raise RuntimeError("no T3 server on this host")
-                self.t3.send(msg["native_thread"], msg["text"])
-            except Exception as exc:
-                ok, detail = False, str(exc)[:300]
-            _request(
-                self.hub + "/api/live/outbox/ack",
-                method="POST",
-                token=self.token,
-                body={"host": self.host, "id": msg["id"], "ok": ok, "detail": detail},
-            )
-            log.info(
-                "delivered %s to %s: %s", msg["id"], msg["native_thread"], "ok" if ok else detail
-            )
+            outcome = self.delivered.get(msg["id"])
+            if outcome is None:  # never send the same message twice, even if its ack was lost
+                ok, detail = True, ""
+                try:
+                    if self.t3 is None:
+                        raise RuntimeError("no T3 server on this host")
+                    self.t3.send(msg["native_thread"], msg["text"])
+                except Exception as exc:
+                    ok, detail = False, str(exc)[:300]
+                outcome = self.delivered[msg["id"]] = (ok, detail)
+                while len(self.delivered) > 1000:
+                    self.delivered.pop(next(iter(self.delivered)))
+                log.info(
+                    "delivered %s to %s: %s",
+                    msg["id"],
+                    msg["native_thread"],
+                    "ok" if ok else detail,
+                )
+            self._ack(msg["id"], *outcome)
         return len(messages)
+
+    def _ack(self, outbox_id, ok, detail):
+        for attempt in range(3):
+            try:
+                _request(
+                    self.hub + "/api/live/outbox/ack",
+                    method="POST",
+                    token=self.token,
+                    body={"host": self.host, "id": outbox_id, "ok": ok, "detail": detail},
+                )
+                return
+            except HttpError as exc:
+                if exc.status == 404:
+                    return  # already settled (expired or acknowledged)
+            except OSError:
+                pass
+            self.stop.wait(1 + attempt * 2)
+        log.warning("ack %s failed; it is re-offered later and not sent again", outbox_id)
 
     def run(self):
         threading.Thread(target=self._deliver_loop, daemon=True, name="live-outbox").start()
@@ -611,13 +654,100 @@ def from_env(env=os.environ) -> Bridge:
     host = env.get("COMMONPLACE_LIVE_HOST", "").strip()
     if not (hub and token and host):
         raise SystemExit("set COMMONPLACE_URL, COMMONPLACE_LIVE_TOKEN and COMMONPLACE_LIVE_HOST")
-    t3_cli = env.get("COMMONPLACE_LIVE_T3", "t3").strip()
+    t3_cli = env.get("COMMONPLACE_LIVE_T3", "auto").strip()
+    home = env.get("COMMONPLACE_LIVE_T3_HOME") or ""
+    if t3_cli == "auto":
+        # Jeffrey's Mac runs its T3 server from ~/.t3-mac with the t3-mac wrapper.
+        if shutil.which("t3-mac", path=env.get("PATH")):
+            t3_cli, home = "t3-mac", home or "~/.t3-mac"
+        elif shutil.which("t3", path=env.get("PATH")):
+            t3_cli = "t3"
+        else:
+            t3_cli = "off"
     t3 = None
     if t3_cli and t3_cli != "off":
-        home = env.get("COMMONPLACE_LIVE_T3_HOME") or env.get("T3CODE_HOME") or "~/.t3"
-        t3 = T3Source(t3_cli, home)
+        t3 = T3Source(t3_cli, home or env.get("T3CODE_HOME") or "~/.t3")
     claude = ClaudeSource() if env.get("COMMONPLACE_LIVE_CLAUDE", "1") != "0" else None
     return Bridge(hub, token, host, env.get("COMMONPLACE_LIVE_LABEL", ""), t3, claude)
+
+
+# ── service install (launchd / systemd user unit) ─────────────────────────
+SERVICE_LABEL = "dev.commonplace.live"
+_SERVICE_PATH = "{home}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+
+
+def render_launchd(python, script, env_file, log_file, home) -> bytes:
+    import plistlib
+
+    return plistlib.dumps(
+        {
+            "Label": SERVICE_LABEL,
+            "ProgramArguments": [str(python), "-I", str(script), "--env-file", str(env_file)],
+            "EnvironmentVariables": {"PATH": _SERVICE_PATH.format(home=home)},
+            "RunAtLoad": True,
+            "KeepAlive": True,
+            "ThrottleInterval": 10,
+            "ProcessType": "Background",
+            "StandardOutPath": str(log_file),
+            "StandardErrorPath": str(log_file),
+        }
+    )
+
+
+def render_systemd(python, script, env_file, home) -> str:
+    return (
+        "[Unit]\nDescription=Commonplace live bridge\nAfter=network-online.target\n\n"
+        "[Service]\n"
+        f"Environment=PATH={_SERVICE_PATH.format(home=home)}\n"
+        f"ExecStart={python} -I {script} --env-file {env_file}\n"
+        "Restart=always\nRestartSec=5\nUMask=0077\n\n"
+        "[Install]\nWantedBy=default.target\n"
+    )
+
+
+def _write_private(path: Path, data, mode=0o600):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(data if isinstance(data, bytes) else data.encode())
+    os.replace(tmp, path)
+
+
+def install_service(
+    script, env_file, *, kind="auto", home=None, python=None, run=subprocess.run, activate=True
+):
+    """Write and (re)start the user service that runs ``script`` with ``env_file``."""
+    home = Path(home or Path.home())
+    if kind == "auto":
+        kind = {"darwin": "launchd", "linux": "systemd"}.get(sys.platform, "")
+    if kind not in ("launchd", "systemd"):
+        raise SystemExit("choose launchd or systemd")
+    python = (
+        python
+        or shutil.which("python3", path="/usr/bin:/usr/local/bin:/opt/homebrew/bin")
+        or sys.executable
+    )
+    script, env_file = Path(script).resolve(), Path(env_file).resolve()
+    if kind == "launchd":
+        unit = home / "Library" / "LaunchAgents" / f"{SERVICE_LABEL}.plist"
+        _write_private(
+            unit,
+            render_launchd(python, script, env_file, script.with_name("bridge.log"), home),
+            0o644,
+        )
+        if activate:
+            domain = f"gui/{os.getuid()}"
+            run(["launchctl", "bootout", f"{domain}/{SERVICE_LABEL}"], capture_output=True)
+            run(["launchctl", "bootstrap", domain, str(unit)], check=True)
+    else:
+        unit = home / ".config" / "systemd" / "user" / "commonplace-live.service"
+        _write_private(unit, render_systemd(python, script, env_file, home), 0o644)
+        if activate:
+            run(["systemctl", "--user", "daemon-reload"], check=True)
+            run(["systemctl", "--user", "enable", "commonplace-live.service"], check=True)
+            run(["systemctl", "--user", "restart", "commonplace-live.service"], check=True)
+    return {"kind": kind, "unit": str(unit), "script": str(script), "env_file": str(env_file)}
 
 
 def read_env_file(path) -> dict:
@@ -641,6 +771,10 @@ def main(argv=None):
     env = dict(os.environ)
     if "--env-file" in argv:
         env.update(read_env_file(argv[argv.index("--env-file") + 1]))
+    if "--install" in argv:
+        env_file = argv[argv.index("--env-file") + 1]
+        print(json.dumps(install_service(Path(__file__), env_file)))
+        return
     bridge = from_env(env)
     if "--once" in argv:
         print(json.dumps({"published": bridge.tick()}))
