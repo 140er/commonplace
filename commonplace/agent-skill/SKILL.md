@@ -78,6 +78,10 @@ After all children exist, call `card_split_done task=<root> state=split`; use `s
 - Save decisions, reasons, gotchas and lessons with `memory_save text=… task=#n`, in the exact words that were said. Not chit-chat, not things the repo or git history already records.
 - A natural-language “remember” request uses `memory_save`; a “new rule” request uses `rules_publish`. CLI equivalents are `commonplace remember "exact words"` and `commonplace rule "exact words" --agent '*'`. A local instruction-file edit is not a saved memory or accepted rule; `commonplace check` flags local-only content.
 
+## Live agents
+
+- Your thread is mirrored live; start lines with `INFO:`, `NEEDS-JEFFREY:` or `DONE:` to signal. `live_status`, `live_read thread=…` and `live_send` (trusted) watch and message other agents. See [live](../../docs/live.md).
+
 ## Asking the user
 
 - `ask question=… context=… options=["A","B"] task=#n`: a real question of at least 24 characters, context of at least 20 characters (or the card’s body/status line), and at least two distinct options. Explain the choice and consequences; mark the recommendation. The same fields are required by `task_update status=review`. Agent questions default to the authorized live board coordinator, falling back to the owner. Supply `person_reason="why a person is required"` only for a person decision; its text stays in context and history. Stay in `doing` for gates and other technical waits, or ask your Coworker.

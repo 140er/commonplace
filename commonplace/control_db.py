@@ -1127,6 +1127,51 @@ class ControlDB:
                 reason=f"{before} -> {trust}",
             )
 
+    LIVE_SCOPES = ("agents:send", "threads:read")
+
+    def set_connection_live_scopes(self, ref, *, add=(), remove=(), actor, workspace_ref):
+        """Grant or withdraw the live-agent scopes on one active PAT (operator CLI).
+
+        Only :data:`LIVE_SCOPES` move here; every other scope keeps its own consent path.
+        ``actor`` is a user id or email who must own the connection's workspace. The result goes
+        through the policy's own checks, so ``agents:send`` still works only for a trusted token.
+        """
+        wanted = set(add) | set(remove)
+        if not wanted or not wanted <= set(self.LIVE_SCOPES) or set(add) & set(remove):
+            raise ControlError(f"only {', '.join(self.LIVE_SCOPES)} can be changed here")
+        with self._lock, self._tx():
+            row = self.connection(ref, workspace_ref)
+            user = self.user(actor)
+            if self.role(row["workspace_id"], user["id"]) != "owner":
+                raise ControlError("only a workspace owner can change these scopes")
+            if row["auth"] != "pat" or decide_grant.is_runner(self, row["id"]):
+                raise ControlError("only a personal access token can hold live scopes")
+            if self.authenticate_connection(row["id"]) is None:
+                raise ControlError("the connection is revoked or expired")
+            policy = json.loads(row["policy"])
+            before = set(policy.get("scopes", ()))
+            after = (before | set(add)) - set(remove)
+            if after == before:
+                return sorted(after)
+            policy["scopes"] = sorted(after)
+            Policy.from_json(json.dumps(policy))  # the stored policy stays valid
+            self._conn.execute(
+                "UPDATE connections SET policy=? WHERE id=?",
+                (json.dumps(policy, sort_keys=True), row["id"]),
+            )
+            self.audit(
+                action="connection.live_scopes",
+                decision="ok",
+                workspace_id=row["workspace_id"],
+                user_id=user["id"],
+                connection_id=row["id"],
+                auth=row["auth"],
+                reason=" ".join(
+                    [*(f"+{s}" for s in sorted(add)), *(f"-{s}" for s in sorted(remove))]
+                ),
+            )
+            return sorted(after)
+
     def set_connection_decide(self, ref, allowed, *, actor, workspace_ref):
         """Grant or withdraw cards:decide on the signed-in owner's own top-level app.
 

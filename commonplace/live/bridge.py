@@ -1,0 +1,624 @@
+"""Live bridge: publish this host's agent threads to Commonplace and deliver messages into them.
+
+Standard library only, so it runs from a copied file on any host (``python3 -I bridge.py``).
+Outbound HTTPS only; nothing listens. Sources:
+
+* **T3** - reads ``/api/orchestration/shell`` (every thread and its status) and
+  ``/api/orchestration/threads/<id>/bounded`` (messages, reasoning, tool calls) from the local
+  T3 server with a scoped session token it issues itself (``t3 auth session issue``), and
+  delivers queued chat messages with ``t3 thread send``.
+* **Claude Code** - follows ``~/.claude/projects/*/*.jsonl`` transcripts of sessions not run by
+  T3 (``entrypoint`` other than ``sdk-ts``). Read-only: those sessions cannot take messages.
+
+Configuration comes from the environment (an ``env`` file the service loads):
+
+    COMMONPLACE_URL            https://app.cmmn.dev
+    COMMONPLACE_LIVE_TOKEN     a connection token with scope agents:publish
+    COMMONPLACE_LIVE_HOST      host id, e.g. mac or t3code-home
+    COMMONPLACE_LIVE_LABEL     shown name (default: the host id)
+    COMMONPLACE_LIVE_T3        T3 CLI command (default: t3; e.g. t3-mac)
+    COMMONPLACE_LIVE_T3_HOME   T3 data dir for the runtime state (default: $T3CODE_HOME or ~/.t3)
+    COMMONPLACE_LIVE_CLAUDE    1 to follow Claude Code transcripts (default 1)
+"""
+
+from __future__ import annotations
+
+import glob
+import hashlib
+import json
+import logging
+import os
+import shlex
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+VERSION = "1"
+POLL_S = 1.0
+HEARTBEAT_S = 30.0
+THREAD_WINDOW_S = 3 * 86400  # publish threads touched in the last three days
+CLAUDE_WINDOW_S = 6 * 3600  # follow Claude Code transcripts touched in the last six hours
+CLAUDE_RUNNING_S = 45  # a transcript written this recently is a running session
+MAX_TEXT = 8000
+T3_TOKEN_TTL = "30d"
+
+log = logging.getLogger("commonplace.live.bridge")
+
+
+# ── HTTP ──────────────────────────────────────────────────────────────────
+class HttpError(Exception):
+    def __init__(self, status, body):
+        super().__init__(f"HTTP {status}: {body[:200]}")
+        self.status = status
+
+
+def _request(url, *, method="GET", token=None, body=None, headers=None, timeout=30):
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(url, data=data, method=method)
+    req.add_header("Accept", "application/json")
+    req.add_header("User-Agent", f"commonplace-live-bridge/{VERSION}")
+    if data is not None:
+        req.add_header("Content-Type", "application/json")
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+    for key, value in (headers or {}).items():
+        req.add_header(key, value)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read()
+    except urllib.error.HTTPError as exc:
+        raise HttpError(exc.code, exc.read().decode("utf-8", "replace")) from None
+    return json.loads(raw) if raw else {}
+
+
+# ── T3 ────────────────────────────────────────────────────────────────────
+def _status(thread: dict) -> tuple[str, str]:
+    """Commonplace status and detail for a T3 shell thread."""
+    if thread.get("settledAt") or thread.get("archivedAt"):
+        return "settled", ""
+    if thread.get("pendingRuntimeRequest"):
+        request = thread["pendingRuntimeRequest"]
+        kind = request.get("type") or request.get("kind") or "input"
+        return "waiting", f"waiting for {kind}".replace("_", " ")
+    if thread.get("blockedOnThreadWait"):
+        return "waiting", "waiting on another thread"
+    status = thread.get("status") or ""
+    if status in ("running", "starting", "queued", "preparing") or thread.get("activeRunId"):
+        return "running", ""
+    if status == "waiting":
+        return "waiting", ""
+    if status == "failed":
+        return "error", thread.get("lastErrorClass") or ""
+    if thread.get("usageLimitResetAt"):
+        return "error", "usage limit"
+    return "idle", "" if status in ("completed", "idle", "") else status
+
+
+def _short(text, limit=MAX_TEXT):
+    text = text if isinstance(text, str) else json.dumps(text, ensure_ascii=False)
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def t3_item(entry: dict) -> dict | None:
+    """One Commonplace item from a T3 visible turn item, or None to skip it."""
+    it = entry.get("item") or {}
+    kind_of = it.get("type")
+    state = {"running": "running", "completed": "completed", "failed": "failed"}.get(
+        it.get("status") or "", ""
+    )
+    if it.get("streaming"):
+        state = "running"
+    title, text, kind = it.get("title") or "", "", "other"
+    if kind_of == "user_message":
+        kind, text = "user", it.get("text") or ""
+    elif kind_of == "assistant_message":
+        kind, text = "assistant", it.get("text") or ""
+    elif kind_of == "reasoning":
+        kind, text = "reasoning", it.get("text") or ""
+    elif kind_of == "command_execution":
+        kind, title = "tool", title or "Command"
+        text = it.get("input") or ""
+        if it.get("output"):
+            text += "\n" + it["output"]
+        if it.get("outputIndicatesFailure"):
+            state = "failed"
+    elif kind_of == "file_change":
+        kind, title = "tool", title or "Edit"
+        text = f"{it.get('fileName', '')} +{it.get('additions', 0)} -{it.get('deletions', 0)}"
+    elif kind_of in ("file_search", "web_search"):
+        kind, title = "tool", title or kind_of.replace("_", " ").capitalize()
+        text = it.get("pattern") or " ".join(it.get("patterns") or [])
+    elif kind_of in ("proposed_plan", "todo_list"):
+        kind, title = "plan", title or "Plan"
+        text = it.get("markdown") or "\n".join(
+            f"[{s.get('status', '')}] {s.get('step') or s.get('text') or ''}"
+            for s in it.get("steps") or []
+        )
+    elif kind_of in ("approval_request", "user_input_request"):
+        kind, title = "status", title or "Waiting for approval"
+        text = it.get("prompt") or json.dumps(it.get("questions") or "", ensure_ascii=False)
+    elif kind_of in ("system_notice", "run_interrupt_request", "run_interrupt_result"):
+        kind, text = "status", it.get("message") or ""
+    elif kind_of == "error":
+        kind, title, state = "status", "Error", "failed"
+        failure = it.get("failure") or {}
+        text = failure.get("message") or failure.get("detail") or json.dumps(failure)[:500]
+    elif kind_of in ("checkpoint", "compaction", "handoff", "notification", "secret_request"):
+        return None
+    else:
+        kind, title = "tool", title or (kind_of or "Tool").replace("_", " ")
+        for key in ("input", "text", "message", "arguments", "query"):
+            if it.get(key):
+                text = it[key] if isinstance(it[key], str) else json.dumps(it[key])
+                break
+    if not text and kind in ("assistant", "user", "reasoning"):
+        return None
+    return {
+        "thread": it.get("threadId") or entry.get("sourceThreadId"),
+        "id": it.get("id") or entry.get("sourceItemId"),
+        "ordinal": int(entry.get("position", it.get("ordinal", 0)) or 0),
+        "kind": kind,
+        "title": _short(title, 200),
+        "text": _short(text),
+        "state": state,
+        "at": it.get("startedAt") or it.get("updatedAt") or "",
+    }
+
+
+class T3Source:
+    def __init__(self, cli: str, home: str):
+        self.cli = shlex.split(cli)
+        self.home = Path(home).expanduser()
+        self.token = None
+        self.origin = None
+        self.projects: dict = {}
+        self.seen_updated: dict = {}
+
+    def _state_file(self) -> Path:
+        return Path.home() / ".commonplace" / "live" / "t3-session.json"
+
+    def _runtime_origin(self):
+        state = self.home / "userdata" / "server-runtime.json"
+        try:
+            return json.loads(state.read_text())["origin"]
+        except (OSError, ValueError, KeyError):
+            return None
+
+    def _issue(self):
+        out = subprocess.run(
+            [
+                *self.cli,
+                "auth",
+                "session",
+                "issue",
+                "--scope",
+                "orchestration:read",
+                "--scope",
+                "orchestration:operate",
+                "--ttl",
+                T3_TOKEN_TTL,
+                "--label",
+                "commonplace live bridge",
+                "--token-only",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        token = out.stdout.strip()
+        if out.returncode != 0 or not token:
+            raise RuntimeError(f"t3 auth session issue failed: {out.stderr.strip()[:300]}")
+        path = self._state_file()
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            json.dump({"token": token, "issued_at": time.time()}, fh)
+        return token
+
+    def _token(self, fresh=False):
+        if self.token and not fresh:
+            return self.token
+        if not fresh:
+            try:
+                saved = json.loads(self._state_file().read_text())
+                if time.time() - saved["issued_at"] < 25 * 86400:
+                    self.token = saved["token"]
+                    return self.token
+            except (OSError, ValueError, KeyError):
+                pass
+        self.token = self._issue()
+        return self.token
+
+    def _get(self, path):
+        self.origin = self._runtime_origin() or self.origin
+        if not self.origin:
+            raise RuntimeError("T3 server is not running")
+        headers = {"x-t3-orchestration-protocol": "2"}
+        try:
+            return _request(self.origin + path, token=self._token(), headers=headers, timeout=20)
+        except HttpError as exc:
+            if exc.status not in (401, 403):
+                raise
+            return _request(
+                self.origin + path, token=self._token(fresh=True), headers=headers, timeout=20
+            )
+
+    def poll(self, now: float):
+        """(threads, items) changed since the last poll."""
+        shell = self._get("/api/orchestration/shell")
+        self.projects = {p["id"]: p.get("title") or "" for p in shell.get("projects") or []}
+        threads, items = [], []
+        for t in shell.get("threads") or []:
+            if t.get("deletedAt"):
+                continue
+            updated = t.get("updatedAt") or ""
+            status, detail = _status(t)
+            if status != "running" and _age(updated, now) > THREAD_WINDOW_S:
+                continue
+            model = (t.get("modelSelection") or {}).get("model") or ""
+            threads.append(
+                {
+                    "id": t["id"],
+                    "source": "t3",
+                    "project": self.projects.get(t.get("projectId"), ""),
+                    "title": t.get("title") or "",
+                    "provider": t.get("providerInstanceId") or "",
+                    "model": model,
+                    "status": status,
+                    "detail": detail,
+                    "can_send": True,
+                    "started_at": t.get("createdAt") or "",
+                    "updated_at": updated,
+                    "archived": bool(t.get("archivedAt")),
+                }
+            )
+            if self.seen_updated.get(t["id"]) == updated:
+                continue
+            try:
+                items.extend(self.items(t["id"]))
+                self.seen_updated[t["id"]] = updated
+            except (HttpError, OSError, ValueError) as exc:
+                log.warning("thread %s: %s", t["id"], exc)
+        return threads, items
+
+    def items(self, native_id):
+        path = "/api/orchestration/threads/" + urllib.parse.quote(native_id, safe="") + "/bounded"
+        snap = self._get(path)
+        out = []
+        for entry in (snap.get("projection") or {}).get("visibleTurnItems") or []:
+            item = t3_item(entry)
+            if item and item["id"]:
+                item["thread"] = native_id
+                out.append(item)
+        return out
+
+    def send(self, native_id: str, text: str):
+        out = subprocess.run(
+            [*self.cli, "thread", "send", native_id, "-"],
+            input=text,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        if out.returncode != 0:
+            raise RuntimeError((out.stderr or out.stdout).strip()[:300] or "t3 thread send failed")
+
+
+def _age(iso: str, now: float) -> float:
+    if not iso:
+        return float("inf")
+    try:
+        from datetime import datetime
+
+        return now - datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return float("inf")
+
+
+# ── Claude Code transcripts ───────────────────────────────────────────────
+class ClaudeSource:
+    """Standalone Claude Code sessions (desktop app, terminal), read from their transcripts."""
+
+    def __init__(self, root: str = "~/.claude/projects"):
+        self.root = Path(root).expanduser()
+        self.files: dict = {}  # path -> {offset, session, skip, title, project, items}
+
+    def poll(self, now: float):
+        threads, items = [], []
+        for name in glob.glob(str(self.root / "*" / "*.jsonl")):
+            path = Path(name)
+            try:
+                stat = path.stat()
+            except OSError:
+                continue
+            if now - stat.st_mtime > CLAUDE_WINDOW_S:
+                continue
+            state = self.files.setdefault(
+                name,
+                {
+                    "offset": 0,
+                    "session": path.stem,
+                    "skip": None,
+                    "title": "",
+                    "project": "",
+                    "n": 0,
+                    "mtime": 0,
+                },
+            )
+            if state["skip"]:
+                continue
+            fresh = []
+            if stat.st_size > state["offset"]:
+                fresh = self._read(path, state)
+            if state["skip"] is not False:
+                continue  # a T3 session, or not yet known whether it is one
+            running = now - stat.st_mtime < CLAUDE_RUNNING_S
+            if fresh or state["mtime"] != stat.st_mtime or state.get("was_running") != running:
+                state["mtime"], state["was_running"] = stat.st_mtime, running
+                threads.append(
+                    {
+                        "id": "cc:" + state["session"],
+                        "source": "claude-code",
+                        "project": state["project"],
+                        "title": state["title"] or state["project"] or state["session"][:8],
+                        "provider": "claude-code",
+                        "model": state.get("model", ""),
+                        "status": "running" if running else "idle",
+                        "can_send": False,
+                        "updated_at": time.strftime(
+                            "%Y-%m-%dT%H:%M:%SZ", time.gmtime(stat.st_mtime)
+                        ),
+                    }
+                )
+                items.extend(fresh)
+        return threads, items
+
+    def _read(self, path: Path, state: dict):
+        out = []
+        with path.open("rb") as fh:
+            fh.seek(state["offset"])
+            data = fh.read()
+        end = data.rfind(b"\n")
+        if end < 0:
+            return out
+        state["offset"] += end + 1
+        for raw in data[: end + 1].splitlines():
+            try:
+                rec = json.loads(raw)
+            except ValueError:
+                continue
+            if state["skip"] is None and rec.get("entrypoint"):
+                state["skip"] = rec["entrypoint"] == "sdk-ts"  # T3 runs it; the T3 source covers it
+                if state["skip"]:
+                    return []
+            if rec.get("cwd") and not state["project"]:
+                state["project"] = Path(rec["cwd"]).name
+            if rec.get("type") == "summary" and rec.get("summary"):
+                state["title"] = rec["summary"][:200]
+            if rec.get("type") not in ("user", "assistant") or rec.get("isSidechain"):
+                continue
+            msg = rec.get("message") or {}
+            if msg.get("model"):
+                state["model"] = msg["model"]
+            content = msg.get("content")
+            blocks = (
+                [{"type": "text", "text": content}] if isinstance(content, str) else content or []
+            )
+            for index, block in enumerate(blocks):
+                item = self._block(rec, block, index)
+                if item is None:
+                    continue
+                state["n"] += 1
+                item.update(thread="cc:" + state["session"], ordinal=state["n"])
+                if item["kind"] == "user" and not state["title"]:
+                    state["title"] = " ".join(item["text"].split())[:120]
+                out.append(item)
+        return out
+
+    @staticmethod
+    def _block(rec, block, index):
+        if not isinstance(block, dict):
+            return None
+        uid = f"{rec.get('uuid', '')}:{index}"
+        at = rec.get("timestamp") or ""
+        kind = block.get("type")
+        if kind == "text" and block.get("text"):
+            text = block["text"]
+            if rec["type"] == "user" and (text.startswith("<") or rec.get("isMeta")):
+                return None  # hook output, command wrappers
+            role = "user" if rec["type"] == "user" else "assistant"
+            return {
+                "id": uid,
+                "kind": role,
+                "text": _short(text),
+                "state": "completed",
+                "at": at,
+                "title": "",
+            }
+        if kind == "tool_use":
+            args = block.get("input") or {}
+            brief = (
+                args.get("command")
+                or args.get("file_path")
+                or args.get("pattern")
+                or json.dumps(args)
+            )
+            return {
+                "id": block.get("id") or uid,
+                "kind": "tool",
+                "title": block.get("name") or "Tool",
+                "text": _short(str(brief), 2000),
+                "state": "completed",
+                "at": at,
+            }
+        if kind == "thinking" and block.get("thinking"):
+            return {
+                "id": uid,
+                "kind": "reasoning",
+                "text": _short(block["thinking"]),
+                "state": "completed",
+                "at": at,
+                "title": "Thinking",
+            }
+        return None
+
+
+# ── bridge ────────────────────────────────────────────────────────────────
+class Bridge:
+    def __init__(self, hub, token, host, label="", t3=None, claude=None):
+        self.hub = hub.rstrip("/")
+        self.token = token
+        self.host = host
+        self.label = label or host
+        self.t3 = t3
+        self.claude = claude
+        self.sent: dict = {}  # (kind, id) -> digest of what the hub has
+        self.last_publish = 0.0
+        self.stop = threading.Event()
+
+    def _digest(self, row):
+        return hashlib.sha1(json.dumps(row, sort_keys=True).encode()).hexdigest()
+
+    def _fresh(self, kind, rows, key):
+        out = []
+        for row in rows:
+            k = (kind, key(row))
+            digest = self._digest(row)
+            if self.sent.get(k) != digest:
+                out.append((k, digest, row))
+        return out
+
+    def tick(self, now=None):
+        now = time.time() if now is None else now
+        threads, items, kinds = [], [], []
+        for name, source in (("t3", self.t3), ("claude-code", self.claude)):
+            if source is None:
+                continue
+            kinds.append(name)
+            try:
+                t, i = source.poll(now)
+            except Exception as exc:  # one source down never stops the other
+                log.warning("%s: %s", name, exc)
+                continue
+            threads += t
+            items += i
+        fresh_threads = self._fresh("t", threads, lambda r: r["id"])
+        fresh_items = self._fresh("i", items, lambda r: (r["thread"], r["id"]))
+        if not fresh_threads and not fresh_items and now - self.last_publish < HEARTBEAT_S:
+            return 0
+        # Threads first, then items in chunks the hub accepts.
+        batches = [(fresh_threads, [])]
+        for start in range(0, len(fresh_items), 500):
+            batches.append(([], fresh_items[start : start + 500]))
+        for bt, bi in batches:
+            body = {
+                "host": self.host,
+                "label": self.label,
+                "kinds": kinds,
+                "version": VERSION,
+                "threads": [r for _, _, r in bt],
+                "items": [r for _, _, r in bi],
+            }
+            _request(self.hub + "/api/live/publish", method="POST", token=self.token, body=body)
+            for k, digest, _ in bt + bi:
+                self.sent[k] = digest
+        self.last_publish = now
+        return len(fresh_threads) + len(fresh_items)
+
+    def deliver_once(self, wait=25):
+        url = f"{self.hub}/api/live/outbox?host={urllib.parse.quote(self.host)}&wait={wait}"
+        messages = _request(url, token=self.token, timeout=wait + 15).get("messages") or []
+        for msg in messages:
+            ok, detail = True, ""
+            try:
+                if self.t3 is None:
+                    raise RuntimeError("no T3 server on this host")
+                self.t3.send(msg["native_thread"], msg["text"])
+            except Exception as exc:
+                ok, detail = False, str(exc)[:300]
+            _request(
+                self.hub + "/api/live/outbox/ack",
+                method="POST",
+                token=self.token,
+                body={"host": self.host, "id": msg["id"], "ok": ok, "detail": detail},
+            )
+            log.info(
+                "delivered %s to %s: %s", msg["id"], msg["native_thread"], "ok" if ok else detail
+            )
+        return len(messages)
+
+    def run(self):
+        threading.Thread(target=self._deliver_loop, daemon=True, name="live-outbox").start()
+        backoff = POLL_S
+        while not self.stop.is_set():
+            try:
+                self.tick()
+                backoff = POLL_S
+            except Exception as exc:
+                log.warning("publish: %s", exc)
+                backoff = min(backoff * 2, 30)
+            self.stop.wait(backoff)
+
+    def _deliver_loop(self):
+        backoff = 1
+        while not self.stop.is_set():
+            try:
+                self.deliver_once()
+                backoff = 1
+            except Exception as exc:
+                log.warning("outbox: %s", exc)
+                self.stop.wait(backoff)
+                backoff = min(backoff * 2, 30)
+
+
+def from_env(env=os.environ) -> Bridge:
+    hub = env.get("COMMONPLACE_URL", "").strip()
+    token = env.get("COMMONPLACE_LIVE_TOKEN", "").strip()
+    host = env.get("COMMONPLACE_LIVE_HOST", "").strip()
+    if not (hub and token and host):
+        raise SystemExit("set COMMONPLACE_URL, COMMONPLACE_LIVE_TOKEN and COMMONPLACE_LIVE_HOST")
+    t3_cli = env.get("COMMONPLACE_LIVE_T3", "t3").strip()
+    t3 = None
+    if t3_cli and t3_cli != "off":
+        home = env.get("COMMONPLACE_LIVE_T3_HOME") or env.get("T3CODE_HOME") or "~/.t3"
+        t3 = T3Source(t3_cli, home)
+    claude = ClaudeSource() if env.get("COMMONPLACE_LIVE_CLAUDE", "1") != "0" else None
+    return Bridge(hub, token, host, env.get("COMMONPLACE_LIVE_LABEL", ""), t3, claude)
+
+
+def read_env_file(path) -> dict:
+    """``NAME='value'`` lines (shell-compatible, single-quoted or bare) from a private file."""
+    env = {}
+    for line in Path(path).read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        name, value = line.split("=", 1)
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+            value = value[1:-1]
+        env[name.strip()] = value
+    return env
+
+
+def main(argv=None):
+    argv = list(argv or [])
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    env = dict(os.environ)
+    if "--env-file" in argv:
+        env.update(read_env_file(argv[argv.index("--env-file") + 1]))
+    bridge = from_env(env)
+    if "--once" in argv:
+        print(json.dumps({"published": bridge.tick()}))
+        return
+    log.info("live bridge %s -> %s as %s", VERSION, bridge.hub, bridge.host)
+    bridge.run()
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

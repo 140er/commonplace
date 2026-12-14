@@ -1,0 +1,161 @@
+"""Live bridge: T3 item mapping, Claude Code transcripts, and publish/deliver against a real hub."""
+
+import json
+import time
+
+import pytest
+
+from commonplace.live import bridge
+from tests._bots_helpers import bots_hub_fixture  # noqa: F401
+
+
+def entry(position, **item):
+    return {
+        "position": position,
+        "sourceThreadId": "t1",
+        "item": {"id": f"x{position}", "threadId": "t1", **item},
+    }
+
+
+def test_t3_items_map_to_live_kinds():
+    user = bridge.t3_item(entry(0, type="user_message", text="fix it", status="completed"))
+    reply = bridge.t3_item(entry(1, type="assistant_message", text="on it", streaming=True))
+    tool = bridge.t3_item(
+        entry(
+            2,
+            type="command_execution",
+            input="ls",
+            output="a",
+            outputIndicatesFailure=True,
+            status="completed",
+        )
+    )
+    assert (user["kind"], user["text"], user["ordinal"]) == ("user", "fix it", 0)
+    assert (reply["kind"], reply["state"]) == ("assistant", "running")
+    assert (tool["kind"], tool["title"], tool["text"], tool["state"]) == (
+        "tool",
+        "Command",
+        "ls\na",
+        "failed",
+    )
+    assert bridge.t3_item(entry(3, type="checkpoint")) is None
+    assert bridge.t3_item(entry(4, type="reasoning", text="")) is None
+
+
+@pytest.mark.parametrize(
+    "thread,expected",
+    [
+        ({"status": "running"}, ("running", "")),
+        ({"status": "completed"}, ("idle", "")),
+        ({"status": "failed", "lastErrorClass": "usage_limit"}, ("error", "usage_limit")),
+        (
+            {"status": "running", "pendingRuntimeRequest": {"type": "approval"}},
+            ("waiting", "waiting for approval"),
+        ),
+        ({"status": "completed", "settledAt": "2026-12-14T00:00:00Z"}, ("settled", "")),
+    ],
+)
+def test_t3_status(thread, expected):
+    assert bridge._status(thread) == expected
+
+
+def test_claude_code_transcripts_skip_t3_sessions(tmp_path):
+    project = tmp_path / "-Users-me-work-app"
+    project.mkdir()
+    own = project / "s1.jsonl"
+    lines = [
+        {
+            "type": "user",
+            "entrypoint": "cli",
+            "cwd": "/Users/me/work/app",
+            "uuid": "u1",
+            "message": {"content": "add a test"},
+        },
+        {
+            "type": "assistant",
+            "uuid": "a1",
+            "message": {
+                "model": "claude-opus-5-5",
+                "content": [
+                    {"type": "text", "text": "Adding it."},
+                    {
+                        "type": "tool_use",
+                        "id": "toolu_1",
+                        "name": "Bash",
+                        "input": {"command": "pytest -q"},
+                    },
+                ],
+            },
+        },
+    ]
+    own.write_text("".join(json.dumps(line) + "\n" for line in lines))
+    (project / "s2.jsonl").write_text(
+        json.dumps({"type": "user", "entrypoint": "sdk-ts", "message": {"content": "x"}}) + "\n"
+    )
+    source = bridge.ClaudeSource(str(tmp_path))
+    threads, items = source.poll(time.time())
+    assert [t["id"] for t in threads] == ["cc:s1"]
+    assert (threads[0]["title"], threads[0]["project"], threads[0]["status"]) == (
+        "add a test",
+        "app",
+        "running",
+    )
+    assert [(i["kind"], i["text"]) for i in items] == [
+        ("user", "add a test"),
+        ("assistant", "Adding it."),
+        ("tool", "pytest -q"),
+    ]
+    assert source.poll(time.time()) == ([], [])  # nothing new
+
+
+class FakeT3:
+    def __init__(self):
+        self.status = "running"
+        self.items = [
+            {
+                "thread": "t1",
+                "id": "m1",
+                "ordinal": 1,
+                "kind": "assistant",
+                "text": "INFO: started",
+                "state": "completed",
+                "title": "",
+                "at": "",
+            }
+        ]
+        self.sent = []
+
+    def poll(self, now):
+        thread = {
+            "id": "t1",
+            "title": "Build",
+            "status": self.status,
+            "can_send": True,
+            "updated_at": "2026-12-14T10:00:00Z",
+        }
+        return [thread], list(self.items)
+
+    def send(self, native_id, text):
+        self.sent.append((native_id, text))
+
+
+def test_bridge_publishes_once_and_delivers_chat(bots_hub):
+    h = bots_hub
+    token = h.hub.token(
+        "live-bridge:mac", profile="slim", scopes=["agents:publish"], trust="trusted"
+    )
+    fake = FakeT3()
+    b = bridge.Bridge(f"http://127.0.0.1:{h.hub.port}", token, "mac", "Mac", t3=fake)
+    assert b.tick() == 2
+    assert b.tick() == 0  # unchanged rows are not sent again
+    fake.status = "idle"
+    assert b.tick() == 1
+    listing = h.get(h.owner, "/api/live")[1]
+    assert [(t["id"], t["status"], t["signal"]) for t in listing["threads"]] == [
+        ("mac/t1", "idle", "INFO")
+    ]
+    h.post(h.owner, "/api/live/send", {"thread": "mac/t1", "text": "keep going"})
+    assert b.deliver_once(wait=0) == 1
+    assert fake.sent == [("t1", "keep going")]
+    outbox = h.get(h.owner, "/api/live/thread?id=mac/t1")[1]["outbox"]
+    assert [m["state"] for m in outbox] == ["delivered"]

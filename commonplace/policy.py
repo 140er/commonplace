@@ -45,6 +45,8 @@ SCOPES = (
     "bots:learned",
     "pipeline:write",
     "pr_review:write",
+    "agents:publish",
+    "agents:send",
     "admin",
 )
 
@@ -222,9 +224,19 @@ DEFAULT_SCOPES = {
 # Untrusted tokens cannot read general agent threads or hand off.
 # Separately consented imported-history views do not confer threads:read.
 _UNTRUSTED_BLOCKED = frozenset(
-    {"memory:delete", "private:write", "kg:write", "threads:read", "handoff:write", "admin"}
+    {
+        "memory:delete",
+        "private:write",
+        "kg:write",
+        "threads:read",
+        "handoff:write",
+        "agents:publish",
+        "agents:send",
+        "admin",
+    }
 )
-_STANDARD_BLOCKED = frozenset({"memory:delete", "admin"})
+# Messaging an agent runs work on the owner's machines: trusted connections only.
+_STANDARD_BLOCKED = frozenset({"memory:delete", "agents:send", "admin"})
 # Tools that change what someone else wrote. Untrusted tokens only add.
 _UPDATES = frozenset(
     {

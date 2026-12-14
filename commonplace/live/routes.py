@@ -1,0 +1,291 @@
+"""HTTP for live agent threads.
+
+Readers (the workspace owner's browser, or an owner's token with ``threads:read``):
+
+    GET  /api/live                       hosts and threads, newest first, plus the current rev
+    GET  /api/live/thread?id=&after=&limit=   one thread, its newest items and outbox
+    GET  /api/live/stream?after=&thread=      Server-Sent Events: ``changes`` frames
+    POST /api/live/send {thread, text}         queue a message for the thread's agent
+                                               (browser, or a token with ``agents:send``)
+
+Bridges (a token with ``agents:publish``):
+
+    POST /api/live/publish {host, label, kinds, version, threads, items}
+    GET  /api/live/outbox?host=&wait=     long-poll for queued messages (claims them)
+    POST /api/live/outbox/ack {host, id, ok, detail}
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import time
+
+from commonplace import events
+from commonplace.http_util import log_failure, query, read_json, require_principal, send_json
+from commonplace.live import hub
+from commonplace.live.store import Invalid, Missing, open_live
+
+logger = logging.getLogger("commonplace.live")
+
+READ_SCOPE = "threads:read"
+SEND_SCOPE = "agents:send"
+PUBLISH_SCOPE = "agents:publish"
+HOST_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+STREAM_PING_S = 15
+STREAM_MAX_S = 600  # a stream ends after this; EventSource reconnects with its last rev
+OUTBOX_MAX_WAIT_S = 25
+
+
+def can_read(principal) -> bool:
+    if principal.role != "owner":
+        return False
+    return principal.person or principal.policy.has_scope(READ_SCOPE)
+
+
+def can_send(principal) -> bool:
+    if principal.role != "owner":
+        return False
+    if principal.person:
+        return True
+    return principal.policy.trust == "trusted" and principal.policy.has_scope(SEND_SCOPE)
+
+
+def sender_of(principal) -> str:
+    if principal.person:
+        return f"person:{principal.user_email or principal.user_id}"
+    return f"agent:{principal.connection}"
+
+
+def _reader(gateway, h):
+    principal = require_principal(gateway, h)
+    if principal is None:
+        return None
+    if not can_read(principal):
+        send_json(h, 403, {"error": "Only the workspace owner can see live agents"})
+        return None
+    return principal
+
+
+def _bridge(gateway, h):
+    principal = require_principal(gateway, h)
+    if principal is None:
+        return None
+    if principal.person or not principal.policy.has_scope(PUBLISH_SCOPE):
+        send_json(h, 403, {"error": "This connection cannot publish live agents"})
+        return None
+    if principal.role != "owner":
+        send_json(h, 403, {"error": "Only the workspace owner's bridge can publish"})
+        return None
+    return principal
+
+
+def _int(value, default, low, high):
+    try:
+        return max(low, min(int(value), high))
+    except (TypeError, ValueError):
+        return default
+
+
+def publish(gateway, workspace_id, host, payload, principal):
+    store = open_live(gateway, workspace_id)
+    rev, changed, signals = store.publish(host, payload, principal.connection_id)
+    hub.notify(workspace_id)
+    for signal in signals:
+        try:
+            thread = store.thread(signal["thread_id"])
+            events.emit(
+                gateway.db,
+                workspace_id,
+                "agent.signal",
+                subject=signal["thread_id"],
+                actor=principal.connection,
+                data={"signal": signal["signal"], "title": thread["title"][:120], "host": host},
+            )
+        except Exception as exc:  # the mirror is written; an event is a courtesy
+            log_failure(logger, "live signal event failed", exc)
+    return rev, changed
+
+
+def send(gateway, principal, tid, text):
+    row = open_live(gateway, principal.workspace_id).send(tid, text, sender_of(principal))
+    hub.notify(principal.workspace_id)
+    return row
+
+
+def status_view(gateway, workspace_id):
+    store = open_live(gateway, workspace_id)
+    return {"rev": store.rev(), "hosts": store.hosts(), "threads": store.threads()}
+
+
+def _listing(gateway, h):
+    principal = _reader(gateway, h)
+    if principal is None:
+        return
+    send_json(h, 200, status_view(gateway, principal.workspace_id))
+
+
+def _thread(gateway, h):
+    principal = _reader(gateway, h)
+    if principal is None:
+        return
+    q = query(h)
+    store = open_live(gateway, principal.workspace_id)
+    try:
+        row = store.thread(q.get("id", ""))
+    except Missing:
+        send_json(h, 404, {"error": "Not found"})
+        return
+    rev = store.rev()
+    after = _int(q.get("after"), 0, 0, 1 << 62)
+    items = store.items(
+        row["id"], after_rev=after, limit=_int(q.get("limit"), 200, 1, 1000), tail=True
+    )
+    send_json(
+        h,
+        200,
+        {"rev": rev, "thread": row, "items": items, "outbox": store.outbox(row["id"])},
+    )
+
+
+def _stream(gateway, h):
+    principal = _reader(gateway, h)
+    if principal is None:
+        return
+    q = query(h)
+    last = h.headers.get("Last-Event-ID")
+    after = _int(last if last else q.get("after"), 0, 0, 1 << 62)
+    tid = q.get("thread") or None
+    store = open_live(gateway, principal.workspace_id)
+    h.send_response(200)
+    h.send_header("Content-Type", "text/event-stream; charset=utf-8")
+    h.send_header("Cache-Control", "no-store")
+    h.send_header("X-Accel-Buffering", "no")
+    h.end_headers()
+    deadline = time.monotonic() + STREAM_MAX_S
+    try:
+        h.connection.settimeout(10)
+        h.wfile.write(b"retry: 2000\n\n")
+        h.wfile.flush()
+        seen = hub.generation(principal.workspace_id)
+        while time.monotonic() < deadline:
+            changes = store.changes(after, thread=tid)
+            if changes["rev"] > after:
+                after = changes["rev"]
+                if any(changes[k] for k in ("hosts", "threads", "items", "outbox")):
+                    frame = json.dumps(changes, ensure_ascii=False)
+                    h.wfile.write(f"id: {after}\nevent: changes\ndata: {frame}\n\n".encode())
+                    h.wfile.flush()
+                continue  # a capped batch: read the rest before waiting
+            fresh = hub.wait(principal.workspace_id, seen, STREAM_PING_S)
+            if fresh == seen:
+                h.wfile.write(b": ping\n\n")
+                h.wfile.flush()
+            seen = fresh
+    except (OSError, ValueError):
+        return
+    h.close_connection = True
+
+
+def _send_route(gateway, h):
+    principal = require_principal(gateway, h)
+    if principal is None:
+        return
+    if not can_send(principal):
+        send_json(h, 403, {"error": "This connection cannot message agents"})
+        return
+    try:
+        data = read_json(h)
+    except ValueError:
+        return
+    try:
+        row = send(gateway, principal, str(data.get("thread") or ""), data.get("text"))
+    except Missing:
+        send_json(h, 404, {"error": "Not found"})
+        return
+    except Invalid as exc:
+        send_json(h, 400, {"error": str(exc)})
+        return
+    send_json(h, 201, {"message": row})
+
+
+def _publish_route(gateway, h):
+    principal = _bridge(gateway, h)
+    if principal is None:
+        return
+    try:
+        data = read_json(h)
+    except ValueError:
+        return
+    host = data.get("host")
+    if not isinstance(host, str) or not HOST_RE.match(host):
+        send_json(h, 400, {"error": "host must be 1-40 of a-z, 0-9 and -"})
+        return
+    try:
+        rev, changed = publish(gateway, principal.workspace_id, host, data, principal)
+    except Invalid as exc:
+        send_json(h, 400, {"error": str(exc)})
+        return
+    send_json(h, 200, {"rev": rev, "changed": changed})
+
+
+def _outbox(gateway, h):
+    principal = _bridge(gateway, h)
+    if principal is None:
+        return
+    q = query(h)
+    host = q.get("host", "")
+    if not HOST_RE.match(host):
+        send_json(h, 400, {"error": "host required"})
+        return
+    wait_s = _int(q.get("wait"), 0, 0, OUTBOX_MAX_WAIT_S)
+    store = open_live(gateway, principal.workspace_id)
+    deadline = time.monotonic() + wait_s
+    seen = hub.generation(principal.workspace_id)
+    while True:
+        claimed = store.claim(host)
+        if claimed:
+            hub.notify(principal.workspace_id)
+            break
+        left = deadline - time.monotonic()
+        if left <= 0:
+            break
+        seen = hub.wait(principal.workspace_id, seen, min(left, 5))
+    send_json(h, 200, {"messages": claimed})
+
+
+def _ack(gateway, h):
+    principal = _bridge(gateway, h)
+    if principal is None:
+        return
+    try:
+        data = read_json(h)
+    except ValueError:
+        return
+    host = data.get("host")
+    if not isinstance(host, str) or not HOST_RE.match(host):
+        send_json(h, 400, {"error": "host required"})
+        return
+    try:
+        row = open_live(gateway, principal.workspace_id).ack(
+            host,
+            _int(data.get("id"), 0, 0, 1 << 62),
+            bool(data.get("ok")),
+            str(data.get("detail") or ""),
+        )
+    except Missing:
+        send_json(h, 404, {"error": "Not found"})
+        return
+    hub.notify(principal.workspace_id)
+    send_json(h, 200, {"message": row})
+
+
+def install(gateway) -> None:
+    gateway.add_route("GET", "/api/live", lambda h: _listing(gateway, h))
+    gateway.add_route("GET", "/api/live/thread", lambda h: _thread(gateway, h))
+    gateway.add_route("GET", "/api/live/stream", lambda h: _stream(gateway, h))
+    gateway.add_route("POST", "/api/live/send", lambda h: _send_route(gateway, h))
+    gateway.add_route("POST", "/api/live/publish", lambda h: _publish_route(gateway, h))
+    gateway.add_route("GET", "/api/live/outbox", lambda h: _outbox(gateway, h))
+    gateway.add_route("POST", "/api/live/outbox/ack", lambda h: _ack(gateway, h))

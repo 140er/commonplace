@@ -1,0 +1,120 @@
+# Live agents
+
+The **Live** page (`#/live`) shows every agent thread on your machines as it runs: status,
+messages and tool calls stream in without a refresh, and you can type into any T3 thread.
+Agents see the same through MCP, and they all share one memory.
+
+```
+T3 server / Claude Code transcripts ──► commonplace live bridge (per host, outbound only)
+        ▲                                     │ POST /api/live/publish
+        │ t3 thread send                       │ GET  /api/live/outbox (long-poll)
+        └──────────────────────────────────────┤
+                                               ▼
+                                Commonplace ── SSE /api/live/stream ──► Live page
+                                            ── MCP live_status / live_read / live_send ──► agents
+```
+
+## What is mirrored
+
+| Source | Status | Messages and tool calls | Chat into it |
+|---|---|---|---|
+| T3 threads (Mac, t3code-home) | running, waiting, idle, error, settled | yes | yes |
+| Claude Code sessions not run by T3 (desktop app, terminal) | running while the transcript is written | yes | no |
+
+Item text is redacted for secrets before storage. The mirror keeps the newest 2,000 items per
+thread; the host keeps the full record. Only the workspace owner, and the owner's tokens with
+`threads:read`, can read it.
+
+**Signals.** An assistant message that starts with `INFO:`, `NEEDS-JEFFREY:` or `DONE:` becomes
+the thread's signal. It shows on the Live page, in `live_status`, and as an `agent.signal` event
+(label only) for webhooks.
+
+## Set up a host
+
+1. Create a bridge connection on the hub (operator shell):
+
+   ```bash
+   commonplace token add live-bridge:mac --workspace WS --client other \
+     --scopes agents:publish --trust trusted > bridge.token
+   ```
+
+2. On the host, install and start the bridge (launchd on macOS, systemd on Linux). The token is
+   read from stdin, never from the command line:
+
+   ```bash
+   commonplace live install --hub https://app.cmmn.dev --host mac --label Mac \
+     --t3 t3-mac --t3-home ~/.t3-mac < bridge.token
+   ```
+
+   Without a Commonplace install, run the copied file directly:
+   `python3 -I bridge.py --env-file bridge.env` (see the top of `commonplace/live/bridge.py`).
+   The bridge issues its own scoped T3 session (`orchestration:read`, `orchestration:operate`)
+   and keeps it in `~/.commonplace/live/` (mode 0600). Logs: `~/.commonplace/live/bridge.log`.
+
+| Host | `--host` | `--t3` | `--t3-home` |
+|---|---|---|---|
+| Jeffrey's Mac (T3 on :3774) | `mac` | `t3-mac` | `~/.t3-mac` |
+| t3code-home | `t3code-home` | `t3` | `~/.t3` |
+
+## Set up an agent
+
+Every agent gets the Commonplace MCP server with its own connection token, so memory and live
+status are the same everywhere.
+
+**Token** (one per agent and host, so each can be revoked alone):
+
+```bash
+commonplace token add claude-code:mac --workspace WS --client claude-code --profile standard \
+  --scopes memory:read,memory:write,threads:read --read-wings '*' \
+  --write-wings 'shared,project_*' --write-wing shared --trust trusted
+```
+
+Agents read every wing they are allowed (the owner-only `private` wing needs `private:read`,
+which agent tokens do not get) and write durable facts to `shared`.
+
+**Claude Code and T3's Claude threads**: `~/.claude.json` (mode 0600):
+
+```json
+{"mcpServers": {"commonplace": {"type": "http", "url": "https://app.cmmn.dev/mcp",
+  "headers": {"Authorization": "Bearer cmmn_…"}}}}
+```
+
+**Codex and T3's Codex threads**: `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.commonplace]
+url = "https://app.cmmn.dev/mcp"
+http_headers = { Authorization = "Bearer cmmn_…" }
+```
+
+**Instructions** (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`), so agents use it without being told:
+
+```markdown
+## Shared memory and live status (Commonplace)
+- At the start of a task, `memory_search` the project and topic; trust the code over memory when they differ.
+- Save durable facts (decisions, preferences, environment facts, lessons) with `memory_save`, in the exact words.
+- Start milestone lines with `INFO:`, decisions you need from Jeffrey with `NEEDS-JEFFREY:`, the final report with `DONE:`.
+- `live_status` shows what other agents are doing.
+```
+
+**Chief** (or any trusted agent that must message threads) also needs `agents:send`:
+
+```bash
+commonplace token live-scopes grokbot --workspace WS --add agents:send
+```
+
+## MCP tools
+
+| Tool | Scope | Use |
+|---|---|---|
+| `live_status` | `threads:read` | hosts, active threads (`include_idle` for all), newest signals (`signals_after`) |
+| `live_read` | `threads:read` | a thread's newest items; `after=<rev>` for only newer ones |
+| `live_send` | `agents:send` (trusted) | queue a message; the bridge delivers it within seconds |
+| `memory_search`, `memory_save` | `memory:read`, `memory:write` | the shared memory |
+
+## HTTP
+
+`GET /api/live`, `GET /api/live/thread?id=`, `GET /api/live/stream?after=&thread=` (SSE,
+`changes` frames with the changed hosts, threads, items and outbox rows), `POST /api/live/send`;
+bridges use `POST /api/live/publish`, `GET /api/live/outbox?host=&wait=` and
+`POST /api/live/outbox/ack`.
