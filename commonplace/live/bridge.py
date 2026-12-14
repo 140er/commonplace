@@ -658,12 +658,12 @@ class Bridge:
                 raise  # network trouble, 5xx, 429: keep the rows and retry next tick
             rows = bt + bi
             self._refused = True
-            if self._posts <= 0:
-                self._starved = True  # could not split far enough this tick
-                return 0
             if len(rows) == 1:
                 log.warning("hub refused a row for good: %s", exc)
                 self.backlog.pop(rows[0][0], None)
+                return 0
+            if self._posts <= 0:
+                self._starved = True  # could not split far enough this tick
                 return 0
             half = len(rows) // 2
             return sum(
