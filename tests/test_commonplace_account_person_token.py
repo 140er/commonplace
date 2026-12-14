@@ -258,8 +258,10 @@ def test_default_off_and_forged_tick_grant_nothing(phone, monkeypatch):
 @pytest.mark.parametrize("seconds,status", [(299, 303), (300, 403), (301, 403)])
 def test_freshness_boundary_at_confirmation(phone, monkeypatch, seconds, status):
     _, app = consent(phone)
-    path, request = ready(phone, app)
     now = store.now()
+    # The check is stamped at a frozen second, so a clock tick cannot shift the boundary.
+    monkeypatch.setattr(store, "now", lambda: now)
+    path, request = ready(phone, app)
     monkeypatch.setattr(store, "now", lambda: now + seconds)
     assert (
         post(

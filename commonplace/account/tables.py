@@ -93,6 +93,9 @@ RULES = {
     "handoffs": Rule(workspace=_W, connection=_C),
     "ingest_cadence": Rule(user=("account_id",)),
     "ingest_requests": Rule(user=("account_id",), connection=_C),
+    # One-time host pairing codes (only their hash) mint a bridge for the person who made them,
+    # so they leave with that person and with the workspace.
+    "live_pairings": Rule(user=_U, workspace=_W),
     "login_links": Rule(user=_U),
     "machine_pairing_steps": Rule(parent=("pairing_id", "machine_pairings", "id")),
     "machine_pairings": Rule(workspace=_W, parent=("enrollment_id", "runner_enrollments", "id")),

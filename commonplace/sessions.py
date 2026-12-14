@@ -82,6 +82,7 @@ def person_policy(role: Optional[str] = None) -> Policy:
         "bots:confirm",
         "bots:learned",
         *FEED_SCOPES,  # the feeders' own token scopes, never a person's
+        "agents:publish",  # a host bridge's own token scope, never a person's
     }
     if role != "owner":
         excluded.add("private:read")

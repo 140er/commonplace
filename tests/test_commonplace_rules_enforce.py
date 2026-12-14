@@ -407,10 +407,15 @@ def test_every_checked_mcp_tool_rejects_before_dispatch(env, name, monkeypatch):
             raise AssertionError("facts_import dispatched before the rules freshness check")
 
         monkeypatch.setattr(env.gateway.mediator, "_local_call", unexpected_dispatch)
+    if name == "live_send":
+        _, sender = env.agent("sender", scopes=["memory:read", "agents:send"])
     before = events.latest_seq(env.db, env.workspace)
-    response = (
-        call(env, name, principal=grant_principal) if name == "facts_import" else call(env, name)
-    )
+    if name == "facts_import":
+        response = call(env, name, principal=grant_principal)
+    elif name == "live_send":
+        response = call(env, name, principal=sender, thread="mac/t1", text="Go on")
+    else:
+        response = call(env, name)
     assert text(response) == enforce.MESSAGES["missing"]
     assert response["result"]["isError"]
     assert events.latest_seq(env.db, env.workspace) == before

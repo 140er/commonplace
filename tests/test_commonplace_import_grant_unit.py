@@ -134,6 +134,7 @@ def test_person_scopes_and_oauth_defaults_are_exact():
             "private:write",
             "threads:read",
             "handoff:write",
+            "agents:send",
         ],
         read_wings=["*"],
         write_wings=["*"],

@@ -333,6 +333,53 @@
           "name": "goal_set"
         },
         {
+          "description": "Read an agent thread's newest messages and tool calls (after=rev for only newer ones).",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "after": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "limit": {
+                "maximum": 200,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "thread": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "thread"
+            ],
+            "type": "object"
+          },
+          "name": "live_read"
+        },
+        {
+          "description": "Live status of every agent thread on every host (Mac T3, Claude Code, t3code-home): status, last line, and the newest INFO / NEEDS-JEFFREY / DONE signals.",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "include_idle": {
+                "type": "boolean"
+              },
+              "limit": {
+                "maximum": 200,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "signals_after": {
+                "description": "ISO time; only newer signals",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "name": "live_status"
+        },
+        {
           "description": "Read a memory's exact words and author stamp as quoted data.",
           "inputSchema": {
             "additionalProperties": false,
@@ -3225,6 +3272,8 @@
       "goal_list",
       "goal_set",
       "handoff_start",
+      "live_read",
+      "live_status",
       "memory_get",
       "memory_link",
       "memory_save",
@@ -5007,6 +5056,53 @@
           "name": "goal_set"
         },
         {
+          "description": "Read an agent thread's newest messages and tool calls (after=rev for only newer ones).",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "after": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "limit": {
+                "maximum": 200,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "thread": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "thread"
+            ],
+            "type": "object"
+          },
+          "name": "live_read"
+        },
+        {
+          "description": "Live status of every agent thread on every host (Mac T3, Claude Code, t3code-home): status, last line, and the newest INFO / NEEDS-JEFFREY / DONE signals.",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "include_idle": {
+                "type": "boolean"
+              },
+              "limit": {
+                "maximum": 200,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "signals_after": {
+                "description": "ISO time; only newer signals",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "name": "live_status"
+        },
+        {
           "description": "Read a memory's exact words and author stamp as quoted data.",
           "inputSchema": {
             "additionalProperties": false,
@@ -7899,6 +7995,8 @@
       "goal_list",
       "goal_set",
       "handoff_start",
+      "live_read",
+      "live_status",
       "memory_get",
       "memory_link",
       "memory_save",
