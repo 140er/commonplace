@@ -388,12 +388,21 @@ def test_a_delivered_id_that_cannot_be_saved_is_not_sent(bots_hub, tmp_path, mon
     assert fake.sent == [] and not b.delivered  # left for the next offer, not marked as sending
 
 
+class OnceT3(FakeT3):
+    """Reports each item once, like a source whose cursor moved past it."""
+
+    def poll(self, now):
+        threads, items = super().poll(now)
+        self.items = []
+        return threads, items
+
+
 def test_refused_rows_never_take_good_rows_with_them(bots_hub, tmp_path, monkeypatch):
     h = bots_hub
     token = h.hub.token(
         "live-bridge:mac", profile="slim", scopes=["agents:publish"], trust="trusted"
     )
-    fake = FakeT3()
+    fake = OnceT3()
     good = [
         {
             "thread": "t1",
@@ -405,17 +414,45 @@ def test_refused_rows_never_take_good_rows_with_them(bots_hub, tmp_path, monkeyp
             "title": "",
             "at": "",
         }
-        for n in range(40)
+        for n in range(300)
     ]
     fake.items = (
-        good[:20] + [{"thread": "t1", "id": None, "kind": "assistant", "text": "bad"}] + good[20:]
+        good[:150] + [{"thread": "t1", "id": None, "kind": "assistant", "text": "bad"}] + good[150:]
     )
-    monkeypatch.setattr(bridge, "MAX_POSTS", 6)  # not enough to isolate the bad row in one tick
+    b = bridge.Bridge(
+        f"http://127.0.0.1:{h.hub.port}", token, "mac", "Mac", t3=fake, state_dir=tmp_path
+    )
+    for _ in range(3):
+        b.tick()
+    items = h.get(h.owner, "/api/live/thread?id=mac/t1&limit=1000")[1]["items"]
+    assert len(items) == 300  # a depth cap would have dropped the bad row's neighbours
+    assert not b.backlog
+
+
+def test_a_starved_split_shrinks_chunks_until_the_bad_row_is_alone(bots_hub, tmp_path, monkeypatch):
+    h = bots_hub
+    token = h.hub.token(
+        "live-bridge:mac", profile="slim", scopes=["agents:publish"], trust="trusted"
+    )
+    fake = OnceT3()
+    fake.items = [
+        {
+            "thread": "t1",
+            "id": f"g{n}",
+            "ordinal": n,
+            "kind": "assistant",
+            "text": "ok",
+            "state": "completed",
+            "title": "",
+            "at": "",
+        }
+        for n in range(40)
+    ] + [{"thread": "t1", "id": None, "kind": "assistant", "text": "bad"}]
+    monkeypatch.setattr(bridge, "MAX_POSTS", 6)  # too few requests to isolate it in one tick
     b = bridge.Bridge(
         f"http://127.0.0.1:{h.hub.port}", token, "mac", "Mac", t3=fake, state_dir=tmp_path
     )
     for _ in range(30):
         b.tick()
-    items = h.get(h.owner, "/api/live/thread?id=mac/t1&limit=1000")[1]["items"]
-    assert len(items) == 40  # every good row arrived over a few ticks; only the bad one is gone
+    assert len(h.get(h.owner, "/api/live/thread?id=mac/t1&limit=1000")[1]["items"]) == 40
     assert not b.backlog

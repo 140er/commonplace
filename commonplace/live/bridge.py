@@ -626,9 +626,10 @@ class Bridge:
             sent += self._post(kinds, bt, bi)
         # A refused batch the budget could not split far enough: smaller chunks next tick, so
         # the bad row ends up alone; grow back once ticks go through.
-        self.chunk_rows = (
-            max(1, self.chunk_rows // 4) if self._starved else min(500, self.chunk_rows * 2)
-        )
+        if self._starved:
+            self.chunk_rows = max(1, self.chunk_rows // 2)
+        elif not self._refused:
+            self.chunk_rows = min(500, self.chunk_rows * 2)
         self.last_publish = now
         self._prune({t["id"] for t in threads})
         return sent
