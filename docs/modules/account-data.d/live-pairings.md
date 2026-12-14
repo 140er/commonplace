@@ -1,0 +1,4 @@
+- **Owns:** Classification of `live_pairings` (one-time host pairing codes, by user and workspace) for export and deletion.
+- **Promises:** A pairing code leaves with the person who made it and with its workspace; only the code's hash is stored and it is never exported.
+- **How it fails:** An unclassified control table fails the account-table guard and makes a purge refuse.
+- **Tests:** `tests/test_runner_enrollment.py`, `tests/test_compute_pairing.py` (classification) and `tests/test_commonplace_account_person_token.py` (deletion).
