@@ -24,7 +24,8 @@ MAX_TEXT = 20_000  # characters kept per item
 MAX_TITLE = 300
 MAX_MESSAGE = 20_000  # a message sent into a thread
 HOST_OFFLINE_S = 90  # a bridge that has not published for this long shows offline
-OUTBOX_EXPIRE_S = 600  # a queued message no bridge picked up by then fails
+OUTBOX_EXPIRE_S = 600
+RECLAIM_S = 180  # a queued message no bridge picked up by then fails
 STATUSES = ("running", "waiting", "idle", "error", "settled", "unknown")
 ITEM_KINDS = ("user", "assistant", "reasoning", "tool", "plan", "status", "other")
 ITEM_STATES = ("running", "completed", "failed", "")
@@ -215,7 +216,8 @@ class LiveStore:
             conn = self._connection()
             conn.execute("BEGIN IMMEDIATE")
             try:
-                kinds = payload.get("kinds") or []
+                kinds = payload.get("kinds")
+                kinds = kinds if isinstance(kinds, list) else []
                 rev = self._next_rev(conn)
                 conn.execute(
                     "INSERT INTO live_hosts (host,label,kinds,connection_id,version,seen_at,rev) "
@@ -323,8 +325,10 @@ class LiveStore:
         )
         result = {"thread_id": tid, "item_id": row["item_id"], "signal": None}
         if kind in ("assistant", "user") and row["text"]:
+            line = _short(row["text"])
             conn.execute(
-                "UPDATE live_threads SET last_text=? WHERE id=?", (_short(row["text"]), tid)
+                "UPDATE live_threads SET last_text=?, rev=? WHERE id=? AND last_text<>?",
+                (line, self._next_rev(conn), tid, line),
             )
         if kind == "assistant" and state != "running":
             name, rest = signal_of(row["text"])
@@ -348,6 +352,19 @@ class LiveStore:
             "live_items WHERE thread_id=? ORDER BY ordinal DESC, rev DESC LIMIT -1 OFFSET ?)",
             (tid, tid, KEEP_ITEMS),
         )
+
+    def host_connection(self, host: str) -> str:
+        """The connection that first published ``host`` ('' for a new host)."""
+        with self._lock:
+            conn = self._connection(create=False)
+            row = (
+                None
+                if conn is None
+                else conn.execute(
+                    "SELECT connection_id FROM live_hosts WHERE host=?", (host,)
+                ).fetchone()
+            )
+        return row["connection_id"] if row else ""
 
     # ── reading ───────────────────────────────────────────────────────────
     def hosts(self, now: float | None = None) -> list:
@@ -494,11 +511,13 @@ class LiveStore:
                         "updated_at=?, rev=? WHERE id=?",
                         (now, self._next_rev(conn), row["id"]),
                     )
-                # A message stuck in sending for 60 s is offered again (the bridge restarted).
+                # A message claimed but not acknowledged for RECLAIM_S is offered again (the
+                # bridge restarted); longer than one delivery attempt, so a slow send is not
+                # delivered twice.
                 rows = conn.execute(
                     "SELECT * FROM live_outbox WHERE host=? AND (state='queued' OR "
                     "(state='sending' AND updated_at<?)) ORDER BY id LIMIT 20",
-                    (host, now - 60),
+                    (host, now - RECLAIM_S),
                 ).fetchall()
                 claimed = []
                 for row in rows:

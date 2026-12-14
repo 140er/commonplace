@@ -159,3 +159,28 @@ def test_bridge_publishes_once_and_delivers_chat(bots_hub):
     assert fake.sent == [("t1", "keep going")]
     outbox = h.get(h.owner, "/api/live/thread?id=mac/t1")[1]["outbox"]
     assert [m["state"] for m in outbox] == ["delivered"]
+
+
+def test_a_failed_publish_is_retried_not_lost(bots_hub, monkeypatch):
+    h = bots_hub
+    token = h.hub.token(
+        "live-bridge:mac", profile="slim", scopes=["agents:publish"], trust="trusted"
+    )
+    fake = FakeT3()
+    b = bridge.Bridge(f"http://127.0.0.1:{h.hub.port}", token, "mac", "Mac", t3=fake)
+    real = bridge._request
+    calls = []
+
+    def flaky(url, **kw):
+        calls.append(url)
+        if len(calls) == 1:
+            raise bridge.HttpError(502, "bad gateway")
+        return real(url, **kw)
+
+    monkeypatch.setattr(bridge, "_request", flaky)
+    with pytest.raises(bridge.HttpError):
+        b.tick()
+    fake.items = []  # the source already moved its cursor past the item
+    assert b.tick() == 2
+    items = h.get(h.owner, "/api/live/thread?id=mac/t1")[1]["items"]
+    assert [i["id"] for i in items] == ["m1"]

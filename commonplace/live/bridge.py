@@ -45,6 +45,9 @@ THREAD_WINDOW_S = 3 * 86400  # publish threads touched in the last three days
 CLAUDE_WINDOW_S = 6 * 3600  # follow Claude Code transcripts touched in the last six hours
 CLAUDE_RUNNING_S = 45  # a transcript written this recently is a running session
 MAX_TEXT = 8000
+MAX_BACKLOG = 20_000  # unpublished rows kept for retry
+MAX_SENT = 50_000  # digests kept before pruning
+MAX_READ = 4 << 20  # bytes of one transcript read per tick
 T3_TOKEN_TTL = "30d"
 
 log = logging.getLogger("commonplace.live.bridge")
@@ -284,6 +287,8 @@ class T3Source:
                 self.seen_updated[t["id"]] = updated
             except (HttpError, OSError, ValueError) as exc:
                 log.warning("thread %s: %s", t["id"], exc)
+        alive = {t["id"] for t in shell.get("threads") or []}
+        self.seen_updated = {k: v for k, v in self.seen_updated.items() if k in alive}
         return threads, items
 
     def items(self, native_id):
@@ -329,7 +334,7 @@ class ClaudeSource:
         self.files: dict = {}  # path -> {offset, session, skip, title, project, items}
 
     def poll(self, now: float):
-        threads, items = [], []
+        threads, items, seen = [], [], set()
         for name in glob.glob(str(self.root / "*" / "*.jsonl")):
             path = Path(name)
             try:
@@ -338,6 +343,7 @@ class ClaudeSource:
                 continue
             if now - stat.st_mtime > CLAUDE_WINDOW_S:
                 continue
+            seen.add(name)
             state = self.files.setdefault(
                 name,
                 {
@@ -376,15 +382,18 @@ class ClaudeSource:
                     }
                 )
                 items.extend(fresh)
+        self.files = {k: v for k, v in self.files.items() if k in seen}
         return threads, items
 
     def _read(self, path: Path, state: dict):
         out = []
         with path.open("rb") as fh:
             fh.seek(state["offset"])
-            data = fh.read()
+            data = fh.read(MAX_READ)
         end = data.rfind(b"\n")
         if end < 0:
+            if len(data) >= MAX_READ:  # one line longer than a read: skip it
+                state["offset"] += len(data)
             return out
         state["offset"] += end + 1
         for raw in data[: end + 1].splitlines():
@@ -478,20 +487,32 @@ class Bridge:
         self.t3 = t3
         self.claude = claude
         self.sent: dict = {}  # (kind, id) -> digest of what the hub has
+        # Rows read from a source but not yet accepted by the hub. Sources move their own
+        # cursors as they read, so a failed publish keeps its rows here and retries them.
+        self.backlog: dict = {}
         self.last_publish = 0.0
         self.stop = threading.Event()
 
     def _digest(self, row):
         return hashlib.sha1(json.dumps(row, sort_keys=True).encode()).hexdigest()
 
-    def _fresh(self, kind, rows, key):
-        out = []
+    def _queue(self, kind, rows, key):
         for row in rows:
             k = (kind, key(row))
             digest = self._digest(row)
             if self.sent.get(k) != digest:
-                out.append((k, digest, row))
-        return out
+                self.backlog.pop(k, None)  # a newer version goes to the end
+                self.backlog[k] = (digest, row)
+        while len(self.backlog) > MAX_BACKLOG:
+            self.backlog.pop(next(iter(self.backlog)))
+
+    def _prune(self, live_threads):
+        """Forget digests of threads no source reports any more (bounded memory)."""
+        if len(self.sent) <= MAX_SENT:
+            return
+        self.sent = {
+            k: v for k, v in self.sent.items() if (k[1] if k[0] == "t" else k[1][0]) in live_threads
+        }
 
     def tick(self, now=None):
         now = time.time() if now is None else now
@@ -507,14 +528,18 @@ class Bridge:
                 continue
             threads += t
             items += i
-        fresh_threads = self._fresh("t", threads, lambda r: r["id"])
-        fresh_items = self._fresh("i", items, lambda r: (r["thread"], r["id"]))
-        if not fresh_threads and not fresh_items and now - self.last_publish < HEARTBEAT_S:
+        self._queue("t", threads, lambda r: r["id"])
+        self._queue("i", items, lambda r: (r["thread"], r["id"]))
+        if not self.backlog and now - self.last_publish < HEARTBEAT_S:
             return 0
+        pending = list(self.backlog.items())
+        fresh_threads = [(k, d, r) for k, (d, r) in pending if k[0] == "t"]
+        fresh_items = [(k, d, r) for k, (d, r) in pending if k[0] == "i"]
         # Threads first, then items in chunks the hub accepts.
         batches = [(fresh_threads, [])]
         for start in range(0, len(fresh_items), 500):
             batches.append(([], fresh_items[start : start + 500]))
+        sent = 0
         for bt, bi in batches:
             body = {
                 "host": self.host,
@@ -527,8 +552,12 @@ class Bridge:
             _request(self.hub + "/api/live/publish", method="POST", token=self.token, body=body)
             for k, digest, _ in bt + bi:
                 self.sent[k] = digest
+                if self.backlog.get(k, (None,))[0] == digest:
+                    del self.backlog[k]
+            sent += len(bt) + len(bi)
         self.last_publish = now
-        return len(fresh_threads) + len(fresh_items)
+        self._prune({t["id"] for t in threads})
+        return sent
 
     def deliver_once(self, wait=25):
         url = f"{self.hub}/api/live/outbox?host={urllib.parse.quote(self.host)}&wait={wait}"

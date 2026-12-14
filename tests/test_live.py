@@ -263,3 +263,34 @@ def test_live_scopes_grant_only_live_scopes(live):
         db.set_connection_live_scopes(
             "chief2", remove=["agents:send"], actor=h.member_user, workspace_ref=h.hub.workspace
         )
+
+
+def test_last_line_change_reaches_the_stream_cursor(live):
+    h = live
+    publish(h, items=[item(1, text="first")])
+    rev = h.get(h.owner, "/api/live")[1]["rev"]
+    publish(h, items=[item(2, text="final reply")])  # items only, no thread row
+    status, body, _ = h.get(h.owner, "/api/live")
+    changed = [t for t in body["threads"] if t["rev"] > rev]
+    assert [t["last_text"] for t in changed] == ["final reply"]
+
+
+def test_a_host_belongs_to_its_first_bridge(live):
+    h = live
+    publish(h)
+    other = h.hub.token(
+        "live-bridge:other", profile="slim", scopes=["agents:publish"], trust="trusted"
+    )
+    assert publish(h, token=other)[0] == 403
+    assert h.get(other, "/api/live/outbox?host=mac&wait=0")[0] == 403
+    assert publish(h, token=other, host="other-host")[0] == 200
+    h.hub.db.revoke("live-bridge:mac", actor=h.hub.admin, workspace_ref=h.hub.workspace)
+    assert publish(h, token=other)[0] == 200  # a revoked bridge's host can be taken over
+
+
+def test_stream_count_is_capped(live, monkeypatch):
+    from commonplace.live import routes
+
+    h = live
+    monkeypatch.setattr(routes, "MAX_STREAMS", 0)
+    assert h.get(h.owner, "/api/live/stream?after=0")[0] == 429

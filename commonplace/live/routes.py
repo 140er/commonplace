@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import threading
 import time
 
 from commonplace import events
@@ -79,6 +80,20 @@ def _bridge(gateway, h):
         send_json(h, 403, {"error": "Only the workspace owner's bridge can publish"})
         return None
     return principal
+
+
+MAX_STREAMS = 8  # open SSE streams per workspace
+_streams: dict = {}
+_streams_lock = threading.Lock()
+
+
+def _host_allowed(gateway, workspace_id, host, principal) -> bool:
+    """A host belongs to the first bridge connection that published it, until that
+    connection is revoked or expires (then a new bridge may take it over)."""
+    owner = open_live(gateway, workspace_id).host_connection(host)
+    if not owner or owner == principal.connection_id:
+        return True
+    return gateway.db.authenticate_connection(owner) is None
 
 
 def _int(value, default, low, high):
@@ -158,6 +173,20 @@ def _stream(gateway, h):
     after = _int(last if last else q.get("after"), 0, 0, 1 << 62)
     tid = q.get("thread") or None
     store = open_live(gateway, principal.workspace_id)
+    ws = principal.workspace_id
+    with _streams_lock:
+        if _streams.get(ws, 0) >= MAX_STREAMS:
+            send_json(h, 429, {"error": "Too many live streams open"})
+            return
+        _streams[ws] = _streams.get(ws, 0) + 1
+    try:
+        _relay(h, store, ws, after, tid)
+    finally:
+        with _streams_lock:
+            _streams[ws] -= 1
+
+
+def _relay(h, store, ws, after, tid):
     h.send_response(200)
     h.send_header("Content-Type", "text/event-stream; charset=utf-8")
     h.send_header("Cache-Control", "no-store")
@@ -168,7 +197,7 @@ def _stream(gateway, h):
         h.connection.settimeout(10)
         h.wfile.write(b"retry: 2000\n\n")
         h.wfile.flush()
-        seen = hub.generation(principal.workspace_id)
+        seen = hub.generation(ws)
         while time.monotonic() < deadline:
             changes = store.changes(after, thread=tid)
             if changes["rev"] > after:
@@ -178,7 +207,7 @@ def _stream(gateway, h):
                     h.wfile.write(f"id: {after}\nevent: changes\ndata: {frame}\n\n".encode())
                     h.wfile.flush()
                 continue  # a capped batch: read the rest before waiting
-            fresh = hub.wait(principal.workspace_id, seen, STREAM_PING_S)
+            fresh = hub.wait(ws, seen, STREAM_PING_S)
             if fresh == seen:
                 h.wfile.write(b": ping\n\n")
                 h.wfile.flush()
@@ -223,6 +252,9 @@ def _publish_route(gateway, h):
         send_json(h, 400, {"error": "host must be 1-40 of a-z, 0-9 and -"})
         return
     try:
+        if not _host_allowed(gateway, principal.workspace_id, host, principal):
+            send_json(h, 403, {"error": "Another bridge publishes this host"})
+            return
         rev, changed = publish(gateway, principal.workspace_id, host, data, principal)
     except Invalid as exc:
         send_json(h, 400, {"error": str(exc)})
@@ -238,6 +270,9 @@ def _outbox(gateway, h):
     host = q.get("host", "")
     if not HOST_RE.match(host):
         send_json(h, 400, {"error": "host required"})
+        return
+    if not _host_allowed(gateway, principal.workspace_id, host, principal):
+        send_json(h, 403, {"error": "Another bridge publishes this host"})
         return
     wait_s = _int(q.get("wait"), 0, 0, OUTBOX_MAX_WAIT_S)
     store = open_live(gateway, principal.workspace_id)
@@ -266,6 +301,9 @@ def _ack(gateway, h):
     host = data.get("host")
     if not isinstance(host, str) or not HOST_RE.match(host):
         send_json(h, 400, {"error": "host required"})
+        return
+    if not _host_allowed(gateway, principal.workspace_id, host, principal):
+        send_json(h, 403, {"error": "Another bridge publishes this host"})
         return
     try:
         row = open_live(gateway, principal.workspace_id).ack(

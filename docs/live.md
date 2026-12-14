@@ -59,7 +59,8 @@ the thread's signal. It shows on the Live page, in `live_status`, and as an `age
 ## Set up an agent
 
 Every agent gets the Commonplace MCP server with its own connection token, so memory and live
-status are the same everywhere.
+status are the same everywhere. Use the MCP URL from **Settings → Agents** (`https://cmmn.dev/mcp`
+for app.cmmn.dev); the bridge uses the app URL (`https://app.cmmn.dev`).
 
 **Token** (one per agent and host, so each can be revoked alone):
 
@@ -75,7 +76,7 @@ which agent tokens do not get) and write durable facts to `shared`.
 **Claude Code and T3's Claude threads**: `~/.claude.json` (mode 0600):
 
 ```json
-{"mcpServers": {"commonplace": {"type": "http", "url": "https://app.cmmn.dev/mcp",
+{"mcpServers": {"commonplace": {"type": "http", "url": "https://cmmn.dev/mcp",
   "headers": {"Authorization": "Bearer cmmn_…"}}}}
 ```
 
@@ -83,7 +84,7 @@ which agent tokens do not get) and write durable facts to `shared`.
 
 ```toml
 [mcp_servers.commonplace]
-url = "https://app.cmmn.dev/mcp"
+url = "https://cmmn.dev/mcp"
 http_headers = { Authorization = "Bearer cmmn_…" }
 ```
 
