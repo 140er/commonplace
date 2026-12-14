@@ -1743,6 +1743,47 @@ def test_sqlite_exact_query_where_uses_cached_matrix(tmp_path):
     assert ranked.documents[0] == ["keep me"]
 
 
+def test_sqlite_exact_wing_alias_filter_uses_cached_matrix(tmp_path, monkeypatch):
+    """Search scopes a wing as ``$in`` of its spellings; that must not re-read every row."""
+    from mempalace.backends.sqlite_exact import _where_uses_only_cached_keys
+
+    _backend, col = _collection(tmp_path)
+    col.add(
+        ids=["keep", "alias", "drop", "bare"],
+        documents=["keep me", "alias me", "drop me", "no wing"],
+        metadatas=[
+            {"wing": "keep", "room": "a"},
+            {"wing": "Keep", "room": "b"},
+            {"wing": "drop"},
+            {},
+        ],
+        embeddings=[[1.0, 0.0], [0.9, 0.1], [0.0, 1.0], [1.0, 0.0]],
+    )
+    scopes = (
+        ({"wing": {"$in": ["keep", "Keep"]}}, ["keep", "alias"]),
+        ({"$and": [{"wing": {"$in": ["keep", "Keep"]}}, {"room": "b"}]}, ["alias"]),
+        ({"wing": {"$eq": "drop"}}, ["drop"]),
+        ({"wing": {"$in": []}}, []),
+    )
+    expected = [col.query(query_embeddings=[[1.0, 0.0]], where=where) for where, _ in scopes]
+
+    def no_scan(*args, **kwargs):
+        raise AssertionError("a wing scope re-read the documents table")
+
+    monkeypatch.setattr(col, "_rows", no_scan)
+    for (where, ids), slow in zip(scopes, expected):
+        fast = col.query(query_embeddings=[[1.0, 0.0]], where=where)
+        assert fast.ids[0] == slow.ids[0] == ids
+        assert fast.distances == slow.distances
+    # A missing key reads as None: only text $eq / $in can skip the full metadata.
+    for where in (
+        {"wing": {"$ne": "keep"}},
+        {"wing": {"$in": ["keep", None]}},
+        {"wing": {"$in": [1]}},
+    ):
+        assert not _where_uses_only_cached_keys(where)
+
+
 def test_sqlite_exact_query_cache_invalidates_on_add(tmp_path):
     _backend, col = _collection(tmp_path)
     col.add(

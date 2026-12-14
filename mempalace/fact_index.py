@@ -141,7 +141,7 @@ def candidates(
     limit,
     common_term_fraction,
 ):
-    """One SQL query: seed keys, scoped history, sources and IDF.
+    """Seed keys, scoped history, sources and IDF.
 
     A restricted caller's term counts, document count and seed relevance come
     from the readable facts only; an unrestricted caller reads the whole graph
@@ -149,6 +149,13 @@ def candidates(
     seeds; refills use recent scoped matches.
     Small scopes use bounded FTS rowids when cheaper than following matches.
     Wide scopes check each FTS hit by primary key. History remains uncapped.
+
+    An unrestricted read is one SQL query. A scoped read runs in steps on one
+    snapshot: SQLite copies a CTE's whole definition for every reference, so
+    the scoped rules as a single statement cost about 23,000 copies (roughly
+    95 ms) to compile on each new connection, and newer SQLite builds refuse
+    it. The scope's matches go to a temporary table, its statistics are read
+    from there, and the unchanged seed rules take those as constants.
     """
     words = sorted(tokens)
     columns = (
@@ -164,14 +171,16 @@ def candidates(
     scoped = bool(visible_sql or temporal_sql)
     scope_sql = visible_sql + temporal_sql
     scope_params = [*visible_params, *temporal_params]
-    scope_cte = ""
+    scope_cte = bound_cte = ""
     # The scoped statistics CTE follows ``words`` and consumes the scope once;
     # ``scope_params`` is empty when the caller is unrestricted.
-    params = [*words, *scope_params, common_term_fraction]
+    head_params = [*words, common_term_fraction]
+    bound_params = []
+    params = []  # The seed rules' own parameters, in statement order.
     scope_filter, scope_gate = "", "1"
     scope_exists = "1"
     if scoped:
-        scope_cte = (
+        bound_cte = (
             "scope_bound AS MATERIALIZED (SELECT CASE "
             "WHEN EXISTS (SELECT 1 FROM selective_terms) "
             "AND (SELECT documents FROM match_estimate) > ? "
@@ -182,15 +191,13 @@ def candidates(
             + " LIMIT min((SELECT max_rows + 1 FROM scope_bound), "
             "COALESCE((SELECT documents FROM match_estimate), 0) + 1))), "
         )
-        params.extend(
-            [
-                limit * FALLBACK_SEED_MULTIPLIER,
-                limit,
-                SELECTIVE_SCOPE_LIMIT,
-                COMMON_SCOPE_LIMIT,
-                *scope_params,
-            ]
-        )
+        bound_params = [
+            limit * FALLBACK_SEED_MULTIPLIER,
+            limit,
+            SELECTIVE_SCOPE_LIMIT,
+            COMMON_SCOPE_LIMIT,
+            *scope_params,
+        ]
         scope_exists = "(SELECT size FROM scope_size) > 0"
         scope_filter = scope_sql
         small_gate = (
@@ -201,15 +208,19 @@ def candidates(
     if scoped:
         # Count only readable documents: the scope's docids, then each term's
         # postings inside that docid range. Unreadable facts never add to N or df.
-        stats_cte = (
-            "scope_docids AS MATERIALIZED (SELECT k.docid FROM triples t "
-            "JOIN fact_search_keys k ON k.triple_id=t.id WHERE 1" + scope_sql + "), "
-            "term_matches AS MATERIALIZED (SELECT words.term, fact_search.rowid AS docid "
+        scope_docids_sql = (
+            "SELECT k.docid FROM triples t "
+            "JOIN fact_search_keys k ON k.triple_id=t.id WHERE 1" + scope_sql
+        )
+        term_matches_sql = (
+            "SELECT words.term, fact_search.rowid AS docid "
             "FROM words JOIN fact_search ON fact_search MATCH "
             "'\"'||replace(words.term, '\"', '\"\"')||'\"' "
             "WHERE fact_search.rowid >= (SELECT min(docid) FROM scope_docids) "
             "AND fact_search.rowid <= (SELECT max(docid) FROM scope_docids) "
-            "AND +fact_search.rowid IN (SELECT docid FROM scope_docids)), "
+            "AND +fact_search.rowid IN (SELECT docid FROM scope_docids)"
+        )
+        stats_cte = (
             "term_stats AS MATERIALIZED ("
             "SELECT words.term, count(m.docid) AS doc FROM words "
             "LEFT JOIN term_matches m ON m.term=words.term GROUP BY words.term), "
@@ -255,7 +266,7 @@ def candidates(
         # Bound the rowid range and test membership without restarting FTS
         # for each id. Only local term coverage supplies seed relevance.
         # Seed lookups use small ID sets or the wide-scope PK path.
-        scope_cte += (
+        scope_cte = (
             "small_docids AS MATERIALIZED (SELECT k.docid FROM triples t "
             "JOIN fact_search_keys k ON k.triple_id=t.id WHERE 1" + scope_sql + " "
             "LIMIT CASE WHEN "
@@ -313,21 +324,8 @@ def candidates(
         limit * FALLBACK_SEED_MULTIPLIER,
     )
     params.extend([limit, *scope_params])
-    rows = conn.execute(
-        "WITH words(term) AS (VALUES "
-        + ",".join("(?)" for _ in words)
-        + "), "
-        + stats_cte
-        + "selective_terms AS MATERIALIZED ("
-        "SELECT term FROM term_stats WHERE doc > 0 AND doc <= ?*(SELECT documents FROM stats)), "
-        "chosen_terms AS MATERIALIZED (SELECT term FROM selective_terms UNION ALL "
-        "SELECT term FROM term_stats WHERE doc > 0 AND NOT EXISTS (SELECT 1 FROM selective_terms)), "
-        "match_estimate AS MATERIALIZED (SELECT sum(doc) AS documents FROM term_stats "
-        "WHERE term IN (SELECT term FROM chosen_terms)), "
-        + scope_cte
-        + "ranked_seeds AS MATERIALIZED ("
-        + ranked_sql
-        + "), "
+    seeds_sql = (
+        scope_cte + "ranked_seeds AS MATERIALIZED (" + ranked_sql + "), "
         "first_matches AS MATERIALIZED (SELECT subject, predicate, relevance "
         "FROM ranked_seeds LIMIT ?), "
         "first_keys AS MATERIALIZED (SELECT DISTINCT subject, predicate FROM first_matches), "
@@ -349,9 +347,91 @@ def candidates(
         "ON t.subject=k.subject AND t.predicate=k.predicate "
         "JOIN entities s ON s.id=t.subject JOIN entities o ON o.id=t.object "
         "CROSS JOIN stats LEFT JOIN fact_sources fs ON fs.triple_id=t.id "
-        "WHERE 1" + visible_sql + temporal_sql + " GROUP BY t.id",
-        params,
-    ).fetchall()
+        "WHERE 1" + visible_sql + temporal_sql + " GROUP BY t.id"
+    )
+    words_cte = "WITH words(term) AS (VALUES " + ",".join("(?)" for _ in words) + "), "
+    terms_cte = (
+        "selective_terms AS MATERIALIZED ("
+        "SELECT term FROM term_stats WHERE doc > 0 AND doc <= ?*(SELECT documents FROM stats)), "
+        "chosen_terms AS MATERIALIZED (SELECT term FROM selective_terms UNION ALL "
+        "SELECT term FROM term_stats WHERE doc > 0 AND NOT EXISTS (SELECT 1 FROM selective_terms)), "
+        "match_estimate AS MATERIALIZED (SELECT sum(doc) AS documents FROM term_stats "
+        "WHERE term IN (SELECT term FROM chosen_terms)), "
+    )
+    if not scoped:
+        return _seed_rows(
+            conn,
+            words_cte + stats_cte + terms_cte + seeds_sql,
+            [*head_params, *params],
+        )
+    for statement in _SCOPE_TABLES:
+        conn.execute(statement)
+    # One snapshot for every step, also when another process writes to the
+    # graph in between; the rollback leaves the temporary tables empty.
+    conn.execute("SAVEPOINT fact_search_scope")
+    try:
+        conn.execute("INSERT INTO temp.fact_search_scope " + scope_docids_sql, scope_params)
+        conn.execute(
+            "INSERT INTO temp.fact_search_scope_matches "
+            + words_cte
+            + _SCOPE_CTE[:-2]
+            + " "
+            + term_matches_sql,
+            words,
+        )
+        scope = conn.execute(
+            words_cte
+            + _SCOPE_CTE
+            + stats_cte
+            + terms_cte
+            + bound_cte
+            + "term_list AS MATERIALIZED "
+            "(SELECT json_group_array(json_array(term, doc)) AS terms FROM term_stats) "
+            "SELECT term_list.terms, stats.frequencies, stats.documents, "
+            "(SELECT json_group_array(term) FROM selective_terms), "
+            "(SELECT json_group_array(term) FROM chosen_terms), "
+            "(SELECT documents FROM match_estimate), "
+            "(SELECT max_rows FROM scope_bound), (SELECT size FROM scope_size) "
+            "FROM term_list CROSS JOIN stats",
+            [*head_params, *bound_params],
+        ).fetchone()
+        return _seed_rows(
+            conn,
+            "WITH " + _SCOPE_CTE + "term_stats AS MATERIALIZED "
+            "(SELECT json_extract(value, '$[0]') AS term, "
+            "json_extract(value, '$[1]') AS doc FROM json_each(?)), "
+            "stats AS MATERIALIZED (SELECT ? AS frequencies, ? AS documents), "
+            "selective_terms AS MATERIALIZED (SELECT value AS term FROM json_each(?)), "
+            "chosen_terms AS MATERIALIZED (SELECT value AS term FROM json_each(?)), "
+            "match_estimate AS MATERIALIZED (SELECT ? AS documents), "
+            "scope_bound AS MATERIALIZED (SELECT ? AS max_rows), "
+            "scope_size AS MATERIALIZED (SELECT ? AS size), " + seeds_sql,
+            [*tuple(scope), *params],
+        )
+    finally:
+        conn.execute("ROLLBACK TO fact_search_scope")
+        conn.execute("RELEASE fact_search_scope")
+
+
+# What a scoped lookup shares between its steps: the readable docids and each
+# term's matches among them, in the order a single statement materialised
+# them. Per connection, empty between lookups, and indexed the way the
+# planner's automatic index on the materialised matches was. The docids keep
+# their integer affinity: without it a rowid comparison cannot use the index.
+_SCOPE_TABLES = (
+    "CREATE TEMP TABLE IF NOT EXISTS fact_search_scope (docid INTEGER)",
+    "CREATE TEMP TABLE IF NOT EXISTS fact_search_scope_matches (term, docid INTEGER)",
+    "CREATE INDEX IF NOT EXISTS temp.idx_fact_search_scope_matches "
+    "ON fact_search_scope_matches (docid)",
+)
+_SCOPE_CTE = (
+    "scope_docids AS (SELECT docid FROM temp.fact_search_scope), "
+    "term_matches AS (SELECT term, docid FROM temp.fact_search_scope_matches), "
+)
+
+
+def _seed_rows(conn, sql, params):
+    rows = conn.execute(sql, params).fetchall()
     return [
         {
             **dict(row),

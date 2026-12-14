@@ -165,9 +165,29 @@ def _where_uses_only_cached_keys(where: Optional[dict]) -> bool:
     if list(where.keys()) == ["$and"]:
         return all(_where_uses_only_cached_keys(child) for child in (where["$and"] or []))
     for key, expected in where.items():
-        if key.startswith("$") or key not in _CACHED_META_KEYS or isinstance(expected, dict):
+        if key.startswith("$") or key not in _CACHED_META_KEYS:
+            return False
+        if isinstance(expected, dict) and not _cached_text_operand(expected):
             return False
     return True
+
+
+def _cached_text_operand(expected: dict) -> bool:
+    """``$eq`` / ``$in`` of text only: a missing key or a ``None`` never matches those.
+
+    Search scopes a wing as ``{"wing": {"$in": [its spellings]}}``; without
+    this every scoped query re-read and JSON-decoded each matching row.
+    """
+    if len(expected) != 1:
+        return False
+    ((op, operand),) = expected.items()
+    if op == "$eq":
+        return isinstance(operand, str)
+    return (
+        op == "$in"
+        and isinstance(operand, (list, tuple))
+        and all(isinstance(value, str) for value in operand)
+    )
 
 
 def _equality_where_sql(
