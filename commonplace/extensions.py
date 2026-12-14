@@ -68,6 +68,7 @@ MODULES = (
     "commonplace.environments",
     "commonplace.previews",
     "commonplace.pr_review",
+    "commonplace.live",
 )
 
 ALL_PROFILES = frozenset({"slim", "standard", "full"})

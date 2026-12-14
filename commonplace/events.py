@@ -21,6 +21,7 @@ Kinds in use (add, never rename):
     orch.experiment.retired  orch.restore.acked  orch.lease.forced  orch.step.voided
     orch.trigger.failing  board.stalled
     workspace.owner_promoted
+    agent.signal
 """
 
 from __future__ import annotations

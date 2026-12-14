@@ -2270,6 +2270,8 @@ def _public_route(method: str, path: str) -> bool:
             "/app/login",
             "/oauth/authorize",
             "/machine-setup.sh",
+            "/api/live/install",  # a one-time pairing code is the credential
+            "/api/live/bridge.py",  # the bridge program; no secret in it
         ) or path.startswith(("/app/", "/s/", "/.well-known/", "/skills/decks/", "/p/"))
     return method == "POST" and (
         path.startswith("/app/auth/")

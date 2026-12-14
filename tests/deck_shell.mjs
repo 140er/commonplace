@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { renderDeckBar, renderDeckTop, renderDeckTabs, renderDeckMore, deckSections, deckSection } from '../commonplace/web/static/deck.js';
 import { PHONE_TABS } from '../commonplace/web/static/deck-shell.js';
 
-const entries = [['home', 'Waiting on you'], ['work', 'Work'], ['bots', 'Bots'], ['settings', 'Settings']];
+const entries = [['home', 'Waiting on you'], ['work', 'Work'], ['live', 'Live'], ['bots', 'Bots'], ['settings', 'Settings']];
 const links = html => [...html.matchAll(/href="([^"]+)" data-nav="([^"]+)"/g)].map(m => [m[2], m[1]]);
 const data = {
   bots: [{ id: 'personal', name: 'Personal bot', private: true, section: 'Operations', unread: 2, state: 'working', coworkers: [{ id: 'job', name: 'Release', state: 'waiting', conversation_id: 'release' }] }],
@@ -19,7 +19,7 @@ test('bot avatars use one letter unless the roster has a first-letter collision'
   assert.deepEqual(labels(bots.toReversed()), ['C', 'RS', 'RE']);
 });
 
-test('the places are Waiting on you, Work, Bots and Settings, and every older destination stays reachable', () => {
+test('the places are Waiting on you, Work, Live, Bots and Settings, and every older destination stays reachable', () => {
   assert.deepEqual(deckSections(), entries);
   for (const hash of ['#/', '#/today', '#/bots', '#/bots/personal/coworkers', '#/board', '#/work', '#/compute', '#/memory', '#/settings']) {
     const html = renderDeckBar({ hash });
@@ -164,10 +164,10 @@ test('phone: every place outside the three tabs is in the account sheet, with it
   const bar = renderDeckBar({ hash: '#/', can_admin: true, can_manage_instance: true });
   const places = ['#/settings', '#/compute', '#/rules', '#/console', '#/pipeline', '#/admin', '#/instance-admin'];
   for (const href of places) assert.ok(bar.includes(`href="${href}"`), `the sidebar offers ${href}`);
-  assert.deepEqual(sheetLinks(sheet), places, 'the sheet offers each of them, with the same routes');
+  assert.deepEqual(sheetLinks(sheet), [...places.slice(0, 2), '#/live', ...places.slice(2)], 'the sheet offers each of them, and Live, with the same routes');
   assert.match(sheet, /data-action="switch-workspace"/);
   assert.match(sheet, /data-action="logout"/);
-  assert.deepEqual(sheetLinks(renderDeckMore({ hash: '#/' })), ['#/settings', '#/compute', '#/rules', '#/console', '#/pipeline']);
+  assert.deepEqual(sheetLinks(renderDeckMore({ hash: '#/' })), ['#/settings', '#/compute', '#/live', '#/rules', '#/console', '#/pipeline']);
   assert.deepEqual(sheetLinks(sheet), sheetLinks(bar.slice(bar.indexOf('class="user-links"'))), 'the sheet and the desktop account menu offer the same rows');
   assert.match(renderDeckMore({ user: 'Maya', role: 'owner', workspace: 'Home' }), /<div class="deck-more-panel"><span class="deck-more-grabber" aria-hidden="true"><\/span><button type="button" class="deck-more-close" data-deck-shell-action="more-close" aria-label="Close">[^]*?<\/button><p class="deck-more-account"><b>Maya<\/b> · Owner, Home<\/p><p class="deck-menu-group">Workspace<\/p><a href="#\/settings"/, 'the sheet has a grabber and a close button, and is headed by the account line, as the sidebar footer is');
   const groupsOf = html => [...html.matchAll(/<p class="deck-menu-group">([^<]+)<\/p>/g)].map(m => m[1]);

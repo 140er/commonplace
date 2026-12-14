@@ -13,6 +13,10 @@ entry was written.
 
 ## Decisions
 
+### Live agents
+
+See [`docs/system/live-agents.md`](docs/system/live-agents.md) for the live mirror, its rev cursor, the bridges and the scopes.
+
 ### Today email shutdown
 
 See [`docs/system/today-email-shutdown.md`](docs/system/today-email-shutdown.md) for how the Today email thread stops before the database closes.

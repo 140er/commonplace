@@ -297,6 +297,19 @@ def cmd_token_list(args) -> int:
     return 0
 
 
+def cmd_token_live_scopes(args) -> int:
+    db = _db(args)
+    scopes = db.set_connection_live_scopes(
+        args.name,
+        add=_csv(args.add) or (),
+        remove=_csv(args.remove) or (),
+        actor=_actor(db, args),
+        workspace_ref=args.workspace,
+    )
+    print(json.dumps({"scopes": scopes}))
+    return 0
+
+
 def cmd_token_revoke(args) -> int:
     db = _db(args)
     db.revoke(args.name, actor=_actor(db, args), workspace_ref=args.workspace)
@@ -1308,6 +1321,13 @@ def build_parser() -> argparse.ArgumentParser:
     s = tok.add_parser("list")
     s.add_argument("--workspace")
     s.set_defaults(func=cmd_token_list)
+    s = tok.add_parser("live-scopes", help="grant or withdraw agents:send / threads:read")
+    s.add_argument("name")
+    s.add_argument("--workspace", required=True)
+    s.add_argument("--add", default="")
+    s.add_argument("--remove", default="")
+    s.add_argument("--by")
+    s.set_defaults(func=cmd_token_live_scopes)
     s = tok.add_parser("revoke")
     s.add_argument("name")
     s.add_argument("--workspace")
@@ -1386,6 +1406,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("dest_dir")
     s.set_defaults(func=cmd_restore)
     orch_cli.add_parsers(sub)
+    from .live import cli as live_cli
+
+    live_cli.add_parsers(sub)
     from . import workspace_template_cli
 
     workspace_template_cli.add_parsers(sub)
@@ -1421,7 +1444,7 @@ def main(argv=None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     _check_backup_args(parser, args)
-    if args.command in ("runner", "pr-review") or orch_cli.repo_only(args):
+    if args.command in ("runner", "pr-review", "live") or orch_cli.repo_only(args):
         # Repository checks, the runner client and the review-comment feeder never open the
         # data directory: they run on other machines than the hub.
         return args.func(args)

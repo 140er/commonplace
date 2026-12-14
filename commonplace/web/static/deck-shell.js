@@ -6,7 +6,7 @@ import { needsCards } from './needs-me.js';
 import { UNASSIGNED, botNode, currentNode, loadCollapsed, projectTree, saveCollapsed, treeKey } from './deck-tree.js';
 
 // The places, in the order the sidebar shows them. Waiting on you is home: what needs an answer comes first.
-export const SECTIONS = [['home', 'Waiting on you'], ['work', 'Work'], ['bots', 'Bots'], ['settings', 'Settings']];
+export const SECTIONS = [['home', 'Waiting on you'], ['work', 'Work'], ['live', 'Live'], ['bots', 'Bots'], ['settings', 'Settings']];
 // The phone tab bar. One list, so changing the bar is a one-line edit.
 export const PHONE_TABS = [['home', 'Waiting', '#/'], ['bots', 'Bots', '#/bots'], ['work', 'Work', '#/work'], ['memory', 'Memory', '#/memory']];
 /** The place a route belongs to: 'home', 'work', 'bots', 'settings', or '' for the pages in the account menu. */
@@ -14,7 +14,7 @@ export function placeOf(hash = '') {
   const name = /^#\/([a-z]+)/.exec(hash)?.[1] || '';
   if (!name || name === 'home' || name === 'today' || name === 'needs') return 'home';
   if (['work', 'board', 'boards', 'card', 'start'].includes(name)) return 'work';
-  return ['bots', 'settings', 'memory'].includes(name) ? name : '';
+  return ['bots', 'settings', 'memory', 'live'].includes(name) ? name : '';
 }
 export const phoneTabs = ({ hash = '', section = placeOf(hash) } = {}) => PHONE_TABS.map(([id, label, href]) => ({ id, label, href, on: section === id }));
 const count = n => Number.isSafeInteger(n) && n > 0 ? n : 0;
@@ -42,6 +42,7 @@ const paths = {
   projects: '<path d="M2 4.5h12M2 8h12M2 11.5h8"/>',
   rules: '<path d="M4 2.5h8v11H4zM6 5.5h4M6 8h4M6 10.5h2"/>',
   console: '<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="m5 7 2 1.5L5 10M8.5 10.5h3"/>',
+  live: '<circle cx="8" cy="8" r="1.6"/><path d="M5 5a4.2 4.2 0 0 0 0 6M11 5a4.2 4.2 0 0 1 0 6M3 3a7 7 0 0 0 0 10M13 3a7 7 0 0 1 0 10"/>',
   pipeline: '<circle cx="4" cy="8" r="1.6"/><circle cx="12" cy="8" r="1.6"/><path d="M5.6 8h4.8"/>',
   admin: '<path d="M8 2 3 4v4c0 3 2.2 5.2 5 6 2.8-.8 5-3 5-6V4z"/>',
   close: '<path d="m4 4 8 8M12 4l-8 8"/>',
@@ -169,13 +170,13 @@ export function shellThreads({ directory = {} } = {}) {
 const menuGroup = (label, items) => items ? `<p class="deck-menu-group">${label}</p>${items}` : '';
 const accountLinks = options => {
   const { can_admin, can_manage_instance } = options, at = String(options.hash || '');
-  return menuGroup('Workspace', `<a href="#/settings" data-nav="settings"${current(options.section === 'settings')}>Settings</a><a href="#/compute" data-nav="compute"${current(at === '#/compute' || at.startsWith('#/compute/'))}>Cloud workspaces</a><a href="#/rules">Rules</a><a href="#/console">Console</a><a href="#/pipeline">Pipeline</a>${can_admin === true ? '<a href="#/admin">Admin</a>' : ''}`)
+  return menuGroup('Workspace', `<a href="#/settings" data-nav="settings"${current(options.section === 'settings')}>Settings</a><a href="#/compute" data-nav="compute"${current(at === '#/compute' || at.startsWith('#/compute/'))}>Cloud workspaces</a>${options.sections?.some(([place]) => place === 'live') ? `<a href="#/live"${current(options.section === 'live')}>Live</a>` : ''}<a href="#/rules">Rules</a><a href="#/console">Console</a><a href="#/pipeline">Pipeline</a>${can_admin === true ? '<a href="#/admin">Admin</a>' : ''}`)
     + menuGroup('Server', can_manage_instance === true ? '<a href="#/instance-admin">Server admin</a>' : '')
     + menuGroup('Account', '<button data-action="shortcuts">Shortcuts</button><button data-action="switch-workspace">Switch workspace</button><button data-action="logout">Sign out</button>');
 };
 const roleLabel = options => ({ owner: 'Owner', member: 'Member' }[options.role]);
 // The routes that live in the account menu and the phone More sheet, so the phone's menu button can show the person's place.
-const MORE_ROUTES = /^#\/(?:settings|compute|rules|console|pipeline|admin|instance-admin)(?:[/?]|$)/;
+const MORE_ROUTES = /^#\/(?:settings|compute|live|rules|console|pipeline|admin|instance-admin)(?:[/?]|$)/;
 export function renderShellBar(options) {
   const { workspace = 'Commonplace', user = '', hash = '' } = options, section = options.section ?? placeOf(hash);
   const role = roleLabel(options);
@@ -187,13 +188,13 @@ export function renderShellBar(options) {
     <div class="deck-brand-row"><a class="deck-brand" href="#/" aria-label="Commonplace home">${brand}<b>Commonplace</b></a></div>
     <button type="button" class="deck-find" id="cmdk" data-action="palette" aria-keyshortcuts="Control+K Meta+K" aria-label="Search or do">${icon('search')}<span>Search</span><kbd aria-hidden="true">Ctrl K</kbd></button>
     <a class="deck-new-thread nav" href="#/bots" data-deck-shell-action="new-thread">${icon('edit')}<span class="deck-row-label">New chat</span></a>
-    <div class="deck-links">${options.homeOn === false ? '' : `<a class="nav" href="#/" data-nav="home"${current(section === 'home')}>${icon('home')}<span class="deck-row-label">Waiting on you</span>${badge(waiting(options), 'need', 'waiting on you')}</a>`}${offered('work') ? `<a class="nav" href="#/work" data-nav="work"${current(section === 'work' && !projectsPage)}>${icon('work')}<span class="deck-row-label">Work</span></a>` : ''}<a class="nav" href="#/memory"${current(section === 'memory')}>${icon('memory')}<span class="deck-row-label">Memory</span></a></div>
+    <div class="deck-links">${options.homeOn === false ? '' : `<a class="nav" href="#/" data-nav="home"${current(section === 'home')}>${icon('home')}<span class="deck-row-label">Waiting on you</span>${badge(waiting(options), 'need', 'waiting on you')}</a>`}${offered('work') ? `<a class="nav" href="#/work" data-nav="work"${current(section === 'work' && !projectsPage)}>${icon('work')}<span class="deck-row-label">Work</span></a>` : ''}${offered('live') ? `<a class="nav" href="#/live"${current(section === 'live')}>${icon('live')}<span class="deck-row-label">Live</span></a>` : ''}<a class="nav" href="#/memory"${current(section === 'memory')}>${icon('memory')}<span class="deck-row-label">Memory</span></a></div>
     <div class="deck-rail-scroll"><div class="deck-rail-group"><a class="deck-rail-heading" href="#/bots" data-nav="bots"${current(section === 'bots' && !shellBots(options).some(bot => { const href = botHref(bot); return hash === href || hash.startsWith(`${href}/`) || hash.startsWith(`${href}?`); }))}>Bots<span data-deck-unread>${badge(shellUnread(options), 'unread', 'unread')}</span></a><a class="deck-new-bot" href="#/bots?new=1" aria-label="New bot">+</a></div><div data-deck-bots${treeAttrs(trees)}>${trees}</div><h2 class="deck-rail-heading" data-deck-threads-heading${threads ? '' : ' hidden'}>Threads</h2><div data-deck-threads>${threads}</div><p class="deck-rail-error" data-deck-rail-error hidden></p><p class="deck-rail-error" data-deck-tree-note role="status" hidden></p>${rows(options.boards).length || projectsPage ? `<div class="deck-rail-group"><a class="deck-rail-heading deck-projects-heading" href="#/boards"${current(projectsPage)}>Projects</a></div>` : ''}</div>
     <div class="rail-foot"><details class="user-menu"><summary class="me" aria-label="${e(user || 'Account')}"><span class="mark" aria-hidden="true">${e(initials(user))}</span><span class="deck-owner"><b>${e(user || 'Account')}</b><small>${role ? `${role}, ` : ''}${e(workspace)}</small></span>${icon('chevron')}</summary><div class="user-links">${accountLinks(options)}</div></details><a class="deck-settings-link" href="#/settings" data-nav="settings"${current(section === 'settings')} aria-label="Settings" title="Settings">${icon('settings')}</a></div>
   </nav>`;
 }
 // Pages that are not one of the places still need a phone title, because the page heading hides on a phone.
-const PAGE_TITLES = { '#/bots/-/coworkers': 'Conversations', '#/memory': 'Memory', '#/pipeline': 'Pipeline', '#/needs': 'Waiting on you', '#/boards': 'Projects', '#/start': 'Projects', '#/console': 'Console', '#/rules': 'Rules', '#/admin': 'Admin', '#/instance-admin': 'Server admin', '#/compute': 'Cloud workspaces', '#/settings': 'Settings', '#/work': 'Work', '#/bots': 'Bots' };
+const PAGE_TITLES = { '#/bots/-/coworkers': 'Conversations', '#/memory': 'Memory', '#/pipeline': 'Pipeline', '#/needs': 'Waiting on you', '#/boards': 'Projects', '#/start': 'Projects', '#/console': 'Console', '#/rules': 'Rules', '#/admin': 'Admin', '#/instance-admin': 'Server admin', '#/compute': 'Cloud workspaces', '#/settings': 'Settings', '#/work': 'Work', '#/live': 'Live', '#/bots': 'Bots' };
 export function renderShellTop(options) {
   const { hash = '', user = '', board = null } = options;
   const page = Object.entries(PAGE_TITLES).find(([prefix]) => hash === prefix || hash.startsWith(`${prefix}/`) || hash.startsWith(`${prefix}?`))?.[1];
