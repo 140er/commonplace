@@ -310,6 +310,8 @@ class T3Source:
         for gone in set(self.published) - set(current):
             # Deleted, or older than the window: its last state must not stay "running".
             threads.append({**self.published[gone], "status": "settled", "detail": ""})
+        # Saved only when the set changes: settling a vanished thread needs its row's id and
+        # labels, not its latest status.
         if set(current) != set(self.published):
             try:
                 _write_private(self._published_file(), json.dumps(current))
@@ -461,8 +463,8 @@ class ClaudeSource:
                     state["title"] = " ".join(item["text"].split())[:120]
                 out.append(item)
         if state["skip"] is None:  # no entrypoint yet: read these lines again next time
-            state["tries"] = state.get("tries", 0) + 1
-            if state["tries"] >= 10:  # an old transcript format that never says; leave it
+            state.setdefault("first_seen", time.time())
+            if time.time() - state["first_seen"] > 600:  # 10 min without one: an old format
                 state["skip"] = True
             state["offset"], state["n"] = start, 0
             return []
@@ -610,32 +612,46 @@ class Bridge:
             batches.append(([], chunk))
         sent = 0
         for bt, bi in batches:
-            body = {
-                "host": self.host,
-                "label": self.label,
-                "kinds": kinds,
-                "version": VERSION,
-                "threads": [r for _, _, r in bt],
-                "items": [r for _, _, r in bi],
-            }
-            try:
-                _request(self.hub + "/api/live/publish", method="POST", token=self.token, body=body)
-            except HttpError as exc:
-                if exc.status not in (400, 413):
-                    raise  # network trouble, 5xx, 429: keep the rows and retry next tick
-                # The hub refuses these rows for good; retrying them would block the rest.
-                log.warning("hub refused %d rows: %s", len(bt) + len(bi), exc)
-                for k, _, _ in bt + bi:
-                    self.backlog.pop(k, None)
-                continue
-            for k, digest, _ in bt + bi:
-                self.sent[k] = digest
-                if self.backlog.get(k, (None,))[0] == digest:
-                    del self.backlog[k]
-            sent += len(bt) + len(bi)
+            sent += self._post(kinds, bt, bi)
         self.last_publish = now
         self._prune({t["id"] for t in threads})
         return sent
+
+    def _post(self, kinds, bt, bi) -> int:
+        """Publish one batch. A batch the hub refuses as invalid is split in halves so only
+        the rows it really refuses are dropped; other errors propagate and are retried."""
+        body = {
+            "host": self.host,
+            "label": self.label,
+            "kinds": kinds,
+            "version": VERSION,
+            "threads": [r for _, _, r in bt],
+            "items": [r for _, _, r in bi],
+        }
+        try:
+            _request(self.hub + "/api/live/publish", method="POST", token=self.token, body=body)
+        except HttpError as exc:
+            if exc.status not in (400, 413):
+                raise  # network trouble, 5xx, 429: keep the rows and retry next tick
+            rows = bt + bi
+            if len(rows) > 1:
+                half = len(rows) // 2
+                left, right = rows[:half], rows[half:]
+                return self._post(
+                    kinds, [r for r in left if r[0][0] == "t"], [r for r in left if r[0][0] == "i"]
+                ) + self._post(
+                    kinds,
+                    [r for r in right if r[0][0] == "t"],
+                    [r for r in right if r[0][0] == "i"],
+                )
+            log.warning("hub refused a row for good: %s", exc)
+            self.backlog.pop(rows[0][0], None)
+            return 0
+        for k, digest, _ in bt + bi:
+            self.sent[k] = digest
+            if self.backlog.get(k, (None,))[0] == digest:
+                del self.backlog[k]
+        return len(bt) + len(bi)
 
     def deliver_once(self, wait=25):
         url = f"{self.hub}/api/live/outbox?host={urllib.parse.quote(self.host)}&wait={wait}"
@@ -644,7 +660,12 @@ class Bridge:
             mid = int(msg["id"])
             if mid not in self.delivered:
                 self.delivered[mid] = None  # on disk before sending: at most once
-                self._save_delivered()
+                try:
+                    self._save_delivered()
+                except OSError as exc:  # cannot promise at-most-once: do not send now
+                    del self.delivered[mid]
+                    log.warning("not delivering %s: cannot record it (%s)", mid, exc)
+                    continue
                 ok, detail = True, ""
                 try:
                     if self.t3 is None:

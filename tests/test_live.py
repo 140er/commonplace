@@ -325,7 +325,7 @@ def test_one_click_pairing(live, monkeypatch):
     assert h.post(h.owner, "/api/live/hosts", {"host": "Bad Host"})[0] == 400
     status, body, _ = h.post(h.owner, "/api/live/hosts", {"host": "studio", "label": "Studio"})
     assert status == 201 and "| sh" in body["command"]
-    path = body["command"].split("'")[1].split(str(h.hub.port), 1)[1]
+    path = body["command"].split("curl -fsSL '")[1].split("'")[0].split(str(h.hub.port), 1)[1]
     conn = http.client.HTTPConnection("127.0.0.1", h.hub.port, timeout=10)
     conn.request("GET", path)
     response = conn.getresponse()
@@ -338,7 +338,7 @@ def test_one_click_pairing(live, monkeypatch):
     assert conn.getresponse().status == 404
     # Pairing the host again replaces its bridge.
     body = h.post(h.owner, "/api/live/hosts", {"host": "studio"})[1]
-    path = body["command"].split("'")[1].split(str(h.hub.port), 1)[1]
+    path = body["command"].split("curl -fsSL '")[1].split("'")[0].split(str(h.hub.port), 1)[1]
     conn = http.client.HTTPConnection("127.0.0.1", h.hub.port, timeout=10)
     conn.request("GET", path)
     fresh = (

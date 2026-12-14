@@ -294,5 +294,54 @@ def test_rows_the_hub_refuses_do_not_block_the_rest(bots_hub, tmp_path):
     fake.items = [i for i in fake.items if i["thread"] == "t1"]
     assert b.tick() == 1
 
-    restarted = bridge.T3Source("t3", "/nonexistent", state_dir=tmp_path)
-    assert restarted.published == {}  # settled threads are not settled again after a restart
+
+def test_a_thread_that_vanished_while_the_bridge_was_down_is_settled(monkeypatch, tmp_path):
+    before = bridge.T3Source("t3", "/nonexistent", state_dir=tmp_path)
+    shell = {
+        "projects": [],
+        "threads": [{"id": "b", "status": "running", "updatedAt": "2026-12-14T10:00:00Z"}],
+    }
+    monkeypatch.setattr(
+        before, "_get", lambda path: shell if "shell" in path else {"projection": {}}
+    )
+    before.poll(time.time())
+    after = bridge.T3Source("t3", "/nonexistent", state_dir=tmp_path)  # the bridge restarted
+    monkeypatch.setattr(after, "_get", lambda path: {"projects": [], "threads": []})
+    threads, _ = after.poll(time.time())
+    assert [(t["id"], t["status"]) for t in threads] == [("b", "settled")]
+
+
+def test_a_refused_row_drops_alone(bots_hub, tmp_path, monkeypatch):
+    h = bots_hub
+    token = h.hub.token(
+        "live-bridge:mac", profile="slim", scopes=["agents:publish"], trust="trusted"
+    )
+    fake = FakeT3()
+    fake.items = [
+        {
+            "thread": "t1",
+            "id": f"ok{n}",
+            "ordinal": n,
+            "kind": "assistant",
+            "text": f"good {n}",
+            "state": "completed",
+            "title": "",
+            "at": "",
+        }
+        for n in range(5)
+    ] + [
+        {"thread": "t1", "id": None, "kind": "assistant", "text": "bad"}
+    ]  # the hub refuses this one
+    monkeypatch.setattr(
+        bridge.Bridge,
+        "_queue",
+        lambda self, kind, rows, key: [
+            self.backlog.__setitem__((kind, str(i) + kind), (str(i), r)) for i, r in enumerate(rows)
+        ],
+    )
+    b = bridge.Bridge(
+        f"http://127.0.0.1:{h.hub.port}", token, "mac", "Mac", t3=fake, state_dir=tmp_path
+    )
+    assert b.tick() == 6  # the thread and five good items
+    assert not b.backlog
+    assert len(h.get(h.owner, "/api/live/thread?id=mac/t1")[1]["items"]) == 5

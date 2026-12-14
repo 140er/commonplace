@@ -298,7 +298,7 @@ class LiveStore:
             raise Invalid("item.thread and item.id required")
         tid = thread_id(host, native_thread[:200])
         if conn.execute("SELECT 1 FROM live_threads WHERE id=?", (tid,)).fetchone() is None:
-            raise Invalid("item for an unknown thread; publish the thread first")
+            return None  # its thread was never published: skip it, keep the rest of the batch
         kind = raw.get("kind") if raw.get("kind") in ITEM_KINDS else "other"
         state = raw.get("state") if raw.get("state") in ITEM_STATES else ""
         ordinal = raw.get("ordinal") if isinstance(raw.get("ordinal"), int) else 0
