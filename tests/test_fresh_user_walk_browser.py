@@ -64,7 +64,7 @@ class NoWorker:
 
 
 @pytest.fixture
-def site(tmp_path, monkeypatch):
+def site(tmp_path, monkeypatch, unsynced_sqlite):
     monkeypatch.setenv("COMMONPLACE_SIGNUP", "open")
     monkeypatch.setenv("COMMONPLACE_PLANS", "on")
     monkeypatch.setenv("COMMONPLACE_RATE_LIMITS", "off")
@@ -280,7 +280,13 @@ class Walk:
         # Prioritise: urgent sticks after the card reloads.
         self.open_edit_card()
         panel.locator("#card-priority").select_option("urgent")
-        panel.locator('[data-action="panel-priority"]').click()
+        with page.expect_response(
+            lambda response: (
+                response.request.method == "PATCH" and response.url.endswith(f"/api/cards/{number}")
+            )
+        ) as saved:
+            panel.locator('[data-action="panel-priority"]').click()
+        assert saved.value.ok
         page.reload()
         self.open_edit_card()
         expect(page.locator("#card-panel #card-priority")).to_have_value("urgent")
