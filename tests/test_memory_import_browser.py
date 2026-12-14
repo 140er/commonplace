@@ -12,6 +12,17 @@ from tests.test_commonplace_import import surface as surface
 from tests.test_commonplace_import_files import CONFIRM, file_body
 
 
+async def open_import(page):
+    """Open the import dialog and wait until it has settled.
+
+    The dialog redraws once its destination rules arrive, which resets a choice made earlier and
+    replaces the controls: the reason note is drawn with the rules, so its presence means the form
+    in the page is the final one.
+    """
+    await page.click('[data-memory-action="import"]')
+    await page.wait_for_selector("[data-import-reason]", state="attached")
+
+
 @pytest.mark.parametrize("viewport", [(1280, 800), (390, 844)])
 def test_file_journey_cancel_progress_report_and_safe_retry(surface, viewport):
     pytest.importorskip("playwright.async_api", reason="optional browser regression dependency")
@@ -127,7 +138,7 @@ def test_file_journey_cancel_progress_report_and_safe_retry(surface, viewport):
                 assert metrics["titleSize"] == ("24px" if viewport[0] == 390 else "17px")
 
             async def choose():
-                await page.click('[data-memory-action="import"]')
+                await open_import(page)
                 await page.select_option('[data-import-choose] [name="format"]', "0")
                 body = file_body("chatgpt")
                 await page.set_input_files(
@@ -153,7 +164,7 @@ def test_file_journey_cancel_progress_report_and_safe_retry(surface, viewport):
             try:
                 await page.goto(origin + "/app/?ui=deck#/memory")
                 await page.wait_for_selector('[data-memory-action="import"]', timeout=15000)
-                await page.click('[data-memory-action="import"]')
+                await open_import(page)
                 await page.locator('[name="format"]').focus()
                 assert await page.locator('[name="format"]').evaluate(
                     "el => { const s = getComputedStyle(el); return [s.outlineColor, s.outlineStyle, s.outlineWidth]; }"
@@ -270,7 +281,7 @@ def test_member_can_choose_and_import_without_private_scope(surface):
                 page = await context.new_page()
                 await page.goto(origin + "/app/?ui=deck#/memory")
                 await page.wait_for_selector('[data-memory-action="import"]', timeout=15000)
-                await page.click('[data-memory-action="import"]')
+                await open_import(page)
                 assert await page.locator('[name="scope"] option[value="private"]').count() == 0
                 await page.select_option('[name="format"]', "2")
                 body = file_body()
@@ -330,7 +341,7 @@ def test_phone_import_title_stays_inside_the_visible_sheet(surface, height):
 
                 await page.goto(origin + "/app/?ui=deck#/memory")
                 await page.wait_for_selector('[data-memory-action="import"]', timeout=15000)
-                await page.click('[data-memory-action="import"]')
+                await open_import(page)
                 await title_box("choose")
                 body = file_body("chatgpt")
                 await page.select_option('[data-import-choose] [name="format"]', "0")

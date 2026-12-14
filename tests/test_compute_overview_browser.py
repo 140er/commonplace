@@ -40,12 +40,12 @@ SCREENS = ["desktop", "phone"]
 
 
 @pytest.fixture
-def served(tmp_path, monkeypatch):
+def served(tmp_path, monkeypatch, unsynced_sqlite):
     yield from _serve(tmp_path, monkeypatch)
 
 
 @pytest.fixture
-def served_empty(tmp_path, monkeypatch):
+def served_empty(tmp_path, monkeypatch, unsynced_sqlite):
     yield from _serve(tmp_path, monkeypatch, machine=False)
 
 
@@ -1036,7 +1036,12 @@ def test_fleet_rows_paused_no_match_and_a_whole_runner_detail_are_captured(serve
         )
         page.locator("[data-ov-top]").scroll_into_view_if_needed()
         _shot(page, f"{label}-93-paused")
-        page.get_by_role("button", name="Resume automatic updates").click()
+        # Resuming starts a read of its own, and an explicit Refresh while a read is in flight is not a second read:
+        # let that one land before the filter is set and the Refresh below has to be the read that resets it.
+        with page.expect_response(lambda response: response.url.endswith(OVERVIEW)) as resumed:
+            page.get_by_role("button", name="Resume automatic updates").click()
+        resumed.value.finished()
+        page.evaluate("() => new Promise(resolve => setTimeout(resolve, 0))")
         # No match: the status filter holds a status that no longer exists after the next read.
         page.get_by_role("button", name=re.compile(r"need attention$")).click()
         page.route(

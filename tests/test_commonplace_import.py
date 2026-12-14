@@ -29,7 +29,7 @@ class NoWorker:
 
 
 @pytest.fixture(params=("v1", "compact"))
-def surface(tmp_path, monkeypatch, request):
+def surface(tmp_path, monkeypatch, request, unsynced_sqlite):
     monkeypatch.setenv("COMMONPLACE_RATE_LIMITS", "off")
     monkeypatch.setenv("COMMONPLACE_PLANS", "on")
     data = tmp_path / "data"
