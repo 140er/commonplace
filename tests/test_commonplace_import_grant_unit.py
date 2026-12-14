@@ -134,7 +134,7 @@ def test_person_scopes_and_oauth_defaults_are_exact():
             "private:write",
             "threads:read",
             "handoff:write",
-            "agents:send",
+            "agents:send",  # owner-only: tests/test_live.py::test_send_refusals
         ],
         read_wings=["*"],
         write_wings=["*"],

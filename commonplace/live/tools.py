@@ -101,8 +101,8 @@ register(
     LocalTool(
         name="live_status",
         description=(
-            "Live status of every agent thread on every host (Mac T3, Claude Code, t3code-home):"
-            " status, last line, and the newest INFO / NEEDS-JEFFREY / DONE signals."
+            "Live status of every agent thread on every agent host:"
+            " status, last line, and the newest INFO, needs-a-person and DONE signals."
         ),
         input_schema={
             "type": "object",

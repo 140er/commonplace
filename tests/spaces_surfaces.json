@@ -358,7 +358,7 @@
           "name": "live_read"
         },
         {
-          "description": "Live status of every agent thread on every host (Mac T3, Claude Code, t3code-home): status, last line, and the newest INFO / NEEDS-JEFFREY / DONE signals.",
+          "description": "Live status of every agent thread on every agent host: status, last line, and the newest INFO, needs-a-person and DONE signals.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
@@ -5081,7 +5081,7 @@
           "name": "live_read"
         },
         {
-          "description": "Live status of every agent thread on every host (Mac T3, Claude Code, t3code-home): status, last line, and the newest INFO / NEEDS-JEFFREY / DONE signals.",
+          "description": "Live status of every agent thread on every agent host: status, last line, and the newest INFO, needs-a-person and DONE signals.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
