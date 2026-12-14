@@ -36,7 +36,7 @@ On the Live page, click **+**, type a host name (`mac`, `t3code-home`) and **Add
 command it shows on that machine:
 
 ```bash
-curl -fsSL 'https://app.cmmn.dev/api/live/install?code=…' | sh
+command -v python3 >/dev/null && curl -fsSL 'https://app.cmmn.dev/api/live/install?code=…' | sh
 ```
 
 The code works once, for 10 minutes. Redeeming it mints the host's bridge connection
@@ -44,8 +44,9 @@ The code works once, for 10 minutes. Redeeming it mints the host's bridge connec
 systemd on Linux); it finds the T3 CLI itself (`t3-mac` with `~/.t3-mac`, else `t3`). Adding a
 host again replaces its bridge. Nothing else asks for approval on the machine.
 
-The bridge issues its own read-only T3 session (`orchestration:read`, sent only to the local
-T3 server) and keeps it in `~/.commonplace/live/` (mode 0600). Logs:
+The bridge reads with its own read-only T3 session (`orchestration:read`, sent only to the
+local T3 server); delivering a message runs `t3 thread send`, which signs in as the machine's
+owner for that one call, like any `t3` command. The session token is kept in `~/.commonplace/live/` (mode 0600). Logs:
 `~/.commonplace/live/bridge.log`. Operators can do the same by hand:
 `commonplace token add live-bridge:mac --workspace WS --client other --scopes agents:publish
 --trust trusted | commonplace live install --hub https://app.cmmn.dev --host mac`.

@@ -139,13 +139,15 @@ class FakeT3:
         self.sent.append((native_id, text))
 
 
-def test_bridge_publishes_once_and_delivers_chat(bots_hub):
+def test_bridge_publishes_once_and_delivers_chat(bots_hub, tmp_path):
     h = bots_hub
     token = h.hub.token(
         "live-bridge:mac", profile="slim", scopes=["agents:publish"], trust="trusted"
     )
     fake = FakeT3()
-    b = bridge.Bridge(f"http://127.0.0.1:{h.hub.port}", token, "mac", "Mac", t3=fake)
+    b = bridge.Bridge(
+        f"http://127.0.0.1:{h.hub.port}", token, "mac", "Mac", t3=fake, state_dir=tmp_path
+    )
     assert b.tick() == 2
     assert b.tick() == 0  # unchanged rows are not sent again
     fake.status = "idle"
@@ -161,13 +163,15 @@ def test_bridge_publishes_once_and_delivers_chat(bots_hub):
     assert [m["state"] for m in outbox] == ["delivered"]
 
 
-def test_a_failed_publish_is_retried_not_lost(bots_hub, monkeypatch):
+def test_a_failed_publish_is_retried_not_lost(bots_hub, monkeypatch, tmp_path):
     h = bots_hub
     token = h.hub.token(
         "live-bridge:mac", profile="slim", scopes=["agents:publish"], trust="trusted"
     )
     fake = FakeT3()
-    b = bridge.Bridge(f"http://127.0.0.1:{h.hub.port}", token, "mac", "Mac", t3=fake)
+    b = bridge.Bridge(
+        f"http://127.0.0.1:{h.hub.port}", token, "mac", "Mac", t3=fake, state_dir=tmp_path
+    )
     real = bridge._request
     calls = []
 
@@ -204,7 +208,7 @@ def test_vanished_t3_threads_are_settled(monkeypatch):
     assert [(t["id"], t["status"]) for t in second] == [("a", "settled")]
 
 
-def test_items_are_batched_under_the_body_cap(bots_hub, monkeypatch):
+def test_items_are_batched_under_the_body_cap(bots_hub, monkeypatch, tmp_path):
     h = bots_hub
     token = h.hub.token(
         "live-bridge:mac", profile="slim", scopes=["agents:publish"], trust="trusted"
@@ -223,23 +227,32 @@ def test_items_are_batched_under_the_body_cap(bots_hub, monkeypatch):
         }
         for n in range(200)
     ]
-    b = bridge.Bridge(f"http://127.0.0.1:{h.hub.port}", token, "mac", "Mac", t3=fake)
+    b = bridge.Bridge(
+        f"http://127.0.0.1:{h.hub.port}", token, "mac", "Mac", t3=fake, state_dir=tmp_path
+    )
     assert b.tick() == 201
     assert len(h.get(h.owner, "/api/live/thread?id=mac/t1&limit=1000")[1]["items"]) == 200
 
 
-def test_a_lost_ack_does_not_send_twice(bots_hub):
+def test_a_message_is_never_sent_twice_across_a_restart(bots_hub, tmp_path, monkeypatch):
+    from commonplace.live import store as live_store
+
     h = bots_hub
     token = h.hub.token(
         "live-bridge:mac", profile="slim", scopes=["agents:publish"], trust="trusted"
     )
     fake = FakeT3()
-    b = bridge.Bridge(f"http://127.0.0.1:{h.hub.port}", token, "mac", "Mac", t3=fake)
+    url = f"http://127.0.0.1:{h.hub.port}"
+    b = bridge.Bridge(url, token, "mac", "Mac", t3=fake, state_dir=tmp_path)
     b.tick()
-    sent = h.post(h.owner, "/api/live/send", {"thread": "mac/t1", "text": "once"})[1]["message"]
-    b.delivered[sent["id"]] = (True, "")  # as if delivered and the ack was lost
+    h.post(h.owner, "/api/live/send", {"thread": "mac/t1", "text": "once"})
+    monkeypatch.setattr(b, "_ack", lambda *a: None)  # the ack is lost, then the bridge stops
     assert b.deliver_once(wait=0) == 1
-    assert fake.sent == []
+    assert fake.sent == [("t1", "once")]
+    monkeypatch.setattr(live_store, "RECLAIM_S", -1)  # the hub offers it again
+    again = bridge.Bridge(url, token, "mac", "Mac", t3=fake, state_dir=tmp_path)
+    assert again.deliver_once(wait=0) == 1
+    assert fake.sent == [("t1", "once")]  # not sent a second time
     assert h.get(h.owner, "/api/live/thread?id=mac/t1")[1]["outbox"][0]["state"] == "delivered"
 
 

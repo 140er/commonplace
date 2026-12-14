@@ -438,6 +438,9 @@ class ClaudeSource:
                     state["title"] = " ".join(item["text"].split())[:120]
                 out.append(item)
         if state["skip"] is None:  # no entrypoint yet: read these lines again next time
+            state["tries"] = state.get("tries", 0) + 1
+            if state["tries"] >= 10:  # an old transcript format that never says; leave it
+                state["skip"] = True
             state["offset"], state["n"] = start, 0
             return []
         return out
@@ -492,7 +495,7 @@ class ClaudeSource:
 
 # ── bridge ────────────────────────────────────────────────────────────────
 class Bridge:
-    def __init__(self, hub, token, host, label="", t3=None, claude=None):
+    def __init__(self, hub, token, host, label="", t3=None, claude=None, state_dir=None):
         self.hub = hub.rstrip("/")
         self.token = token
         self.host = host
@@ -503,9 +506,26 @@ class Bridge:
         # Rows read from a source but not yet accepted by the hub. Sources move their own
         # cursors as they read, so a failed publish keeps its rows here and retries them.
         self.backlog: dict = {}
-        self.delivered: dict = {}  # outbox id -> (ok, detail), so a re-offer is not re-sent
+        # outbox id -> [ok, detail] (None while sending), kept on disk so a re-offered message
+        # is never sent twice, not even across a restart.
+        self.delivered_file = (
+            Path(state_dir or Path.home() / ".commonplace" / "live") / "delivered.json"
+        )
+        self.delivered: dict = self._load_delivered()
         self.last_publish = 0.0
         self.stop = threading.Event()
+
+    def _load_delivered(self) -> dict:
+        try:
+            data = json.loads(self.delivered_file.read_text())
+            return {int(k): v for k, v in data.items()} if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _save_delivered(self):
+        while len(self.delivered) > 1000:
+            self.delivered.pop(next(iter(self.delivered)))
+        _write_private(self.delivered_file, json.dumps(self.delivered))
 
     def _digest(self, row):
         return hashlib.sha1(json.dumps(row, sort_keys=True).encode()).hexdigest()
@@ -517,8 +537,12 @@ class Bridge:
             if self.sent.get(k) != digest:
                 self.backlog.pop(k, None)  # a newer version goes to the end
                 self.backlog[k] = (digest, row)
+        dropped = 0
         while len(self.backlog) > MAX_BACKLOG:
             self.backlog.pop(next(iter(self.backlog)))
+            dropped += 1
+        if dropped:
+            log.warning("hub unreachable: dropped %d oldest unpublished rows", dropped)
 
     def _prune(self, live_threads):
         """Forget digests of threads no source reports any more (bounded memory)."""
@@ -585,8 +609,10 @@ class Bridge:
         url = f"{self.hub}/api/live/outbox?host={urllib.parse.quote(self.host)}&wait={wait}"
         messages = _request(url, token=self.token, timeout=wait + 15).get("messages") or []
         for msg in messages:
-            outcome = self.delivered.get(msg["id"])
-            if outcome is None:  # never send the same message twice, even if its ack was lost
+            mid = int(msg["id"])
+            if mid not in self.delivered:
+                self.delivered[mid] = None  # on disk before sending: at most once
+                self._save_delivered()
                 ok, detail = True, ""
                 try:
                     if self.t3 is None:
@@ -594,16 +620,15 @@ class Bridge:
                     self.t3.send(msg["native_thread"], msg["text"])
                 except Exception as exc:
                     ok, detail = False, str(exc)[:300]
-                outcome = self.delivered[msg["id"]] = (ok, detail)
-                while len(self.delivered) > 1000:
-                    self.delivered.pop(next(iter(self.delivered)))
+                self.delivered[mid] = [ok, detail]
+                self._save_delivered()
                 log.info(
-                    "delivered %s to %s: %s",
-                    msg["id"],
-                    msg["native_thread"],
-                    "ok" if ok else detail,
+                    "delivered %s to %s: %s", mid, msg["native_thread"], "ok" if ok else detail
                 )
-            self._ack(msg["id"], *outcome)
+            outcome = self.delivered[mid]
+            if outcome is None:  # the bridge stopped mid-send: unknown, so never send again
+                outcome = [False, "bridge restarted while sending; not sent again"]
+            self._ack(mid, *outcome)
         return len(messages)
 
     def _ack(self, outbox_id, ok, detail):
@@ -699,7 +724,7 @@ def render_systemd(python, script, env_file, home) -> str:
         "[Unit]\nDescription=Commonplace live bridge\nAfter=network-online.target\n\n"
         "[Service]\n"
         f"Environment=PATH={_SERVICE_PATH.format(home=home)}\n"
-        f"ExecStart={python} -I {script} --env-file {env_file}\n"
+        f'ExecStart="{python}" -I "{script}" --env-file "{env_file}"\n'
         "Restart=always\nRestartSec=5\nUMask=0077\n\n"
         "[Install]\nWantedBy=default.target\n"
     )
@@ -772,6 +797,8 @@ def main(argv=None):
     if "--env-file" in argv:
         env.update(read_env_file(argv[argv.index("--env-file") + 1]))
     if "--install" in argv:
+        if "--env-file" not in argv or argv.index("--env-file") + 1 >= len(argv):
+            raise SystemExit("usage: bridge.py --install --env-file PATH")
         env_file = argv[argv.index("--env-file") + 1]
         print(json.dumps(install_service(Path(__file__), env_file)))
         return

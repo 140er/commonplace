@@ -61,7 +61,9 @@ def create(db, principal, host: str, label: str, now: float | None = None) -> di
             (_hash(code), principal.workspace_id, principal.user_id, host, label, now + CODE_TTL_S),
         )
     url = f"{urls.APP_URL}/api/live/install?code={code}"
-    return {"host": host, "command": f"curl -fsSL '{url}' | sh", "expires_in": CODE_TTL_S}
+    # python3 is checked before the one-time code is spent.
+    command = f"command -v python3 >/dev/null && curl -fsSL '{url}' | sh"
+    return {"host": host, "command": command, "expires_in": CODE_TTL_S}
 
 
 def redeem(db, code: str, now: float | None = None):
@@ -76,14 +78,16 @@ def redeem(db, code: str, now: float | None = None):
     if row is None:
         return None
     ws, user, host, label = row["workspace_id"], row["user_id"], row["host"], row["label"]
-    prefix = f"live-bridge:{host}"
+    prefix = f"live-bridge:{host}:"  # the colon keeps "mac" from matching "mac-studio"
     for conn in db.connections(ws):
-        if conn["name"].startswith(prefix) and not conn["revoked_at"]:
+        if (conn["name"] == prefix[:-1] or conn["name"].startswith(prefix)) and not conn[
+            "revoked_at"
+        ]:
             db.revoke(conn["id"], actor=user, workspace_ref=ws)
     _cid, token = db.create_token(
         workspace_ref=ws,
         user_ref=user,
-        name=f"{prefix}:{secrets.token_hex(3)}",
+        name=f"{prefix}{secrets.token_hex(3)}",
         client="commonplace-live",
         policy=Policy.build(profile="slim", tools=[], scopes=["agents:publish"], trust="trusted"),
         actor=user,

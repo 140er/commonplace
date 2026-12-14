@@ -324,7 +324,7 @@ def test_one_click_pairing(live, monkeypatch):
     assert h.post(h.chief, "/api/live/hosts", {"host": "mac"})[0] == 403  # people only
     assert h.post(h.owner, "/api/live/hosts", {"host": "Bad Host"})[0] == 400
     status, body, _ = h.post(h.owner, "/api/live/hosts", {"host": "studio", "label": "Studio"})
-    assert status == 201 and body["command"].startswith("curl -fsSL '")
+    assert status == 201 and "| sh" in body["command"]
     path = body["command"].split("'")[1].split(str(h.hub.port), 1)[1]
     conn = http.client.HTTPConnection("127.0.0.1", h.hub.port, timeout=10)
     conn.request("GET", path)
@@ -349,3 +349,21 @@ def test_one_click_pairing(live, monkeypatch):
     conn = http.client.HTTPConnection("127.0.0.1", h.hub.port, timeout=10)
     conn.request("GET", "/api/live/bridge.py")
     assert b"def install_service" in conn.getresponse().read()
+
+
+def test_pairing_a_host_keeps_other_hosts_bridges(live, monkeypatch):
+    from commonplace import urls
+    from commonplace.live import pairing
+
+    h = live
+    monkeypatch.setattr(urls, "APP_URL", f"http://127.0.0.1:{h.hub.port}")
+    owner = h.person(h.hub.admin)
+    tokens = {}
+    for host in ("mac-studio", "mac"):
+        code = (
+            pairing.create(h.hub.db, owner, host, "")["command"].split("code=", 1)[1].split("'")[0]
+        )
+        tokens[host] = pairing.redeem(h.hub.db, code)[4]
+    assert publish(h, token=tokens["mac-studio"], host="mac-studio")[0] == 200
+    assert publish(h, token=tokens["mac"], host="mac")[0] == 200
+    assert "command -v python3" in pairing.create(h.hub.db, owner, "x", "")["command"]

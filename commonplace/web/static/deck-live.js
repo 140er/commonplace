@@ -154,7 +154,7 @@ function styles(doc) {
 
 // The last list, kept across mounts: opening a thread changes the route and remounts the screen, and the list should not blink.
 let lastList = null;
-const SHELL = '<div class="lv"><aside class="lv-list"></aside><section class="lv-thread"><header class="lv-head"></header><div class="lv-log" role="log" aria-live="off"></div><form class="lv-compose" hidden><textarea name="text" rows="1" aria-label="Message"></textarea><button type="submit" class="lv-send">Send</button><p class="lv-err" role="alert" hidden></p></form></section></div>';
+const SHELL = '<div class="lv"><aside class="lv-list"></aside><section class="lv-thread"><header class="lv-head"></header><div class="lv-log" role="log" aria-live="polite" aria-relevant="additions"></div><form class="lv-compose" hidden><textarea name="text" rows="1" aria-label="Message"></textarea><button type="submit" class="lv-send">Send</button><p class="lv-err" role="alert" hidden></p></form></section></div>';
 
 /** Mount the screen. One EventSource at a time: the list stream, or the stream of the open thread (which also carries the list). */
 export function mount(context) {
