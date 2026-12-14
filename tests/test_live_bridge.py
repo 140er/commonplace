@@ -386,3 +386,36 @@ def test_a_delivered_id_that_cannot_be_saved_is_not_sent(bots_hub, tmp_path, mon
     monkeypatch.setattr(b, "_save_delivered", disk_full)
     assert b.deliver_once(wait=0) == 1
     assert fake.sent == [] and not b.delivered  # left for the next offer, not marked as sending
+
+
+def test_refused_rows_never_take_good_rows_with_them(bots_hub, tmp_path, monkeypatch):
+    h = bots_hub
+    token = h.hub.token(
+        "live-bridge:mac", profile="slim", scopes=["agents:publish"], trust="trusted"
+    )
+    fake = FakeT3()
+    good = [
+        {
+            "thread": "t1",
+            "id": f"g{n}",
+            "ordinal": n,
+            "kind": "assistant",
+            "text": "ok",
+            "state": "completed",
+            "title": "",
+            "at": "",
+        }
+        for n in range(40)
+    ]
+    fake.items = (
+        good[:20] + [{"thread": "t1", "id": None, "kind": "assistant", "text": "bad"}] + good[20:]
+    )
+    monkeypatch.setattr(bridge, "MAX_POSTS", 6)  # not enough to isolate the bad row in one tick
+    b = bridge.Bridge(
+        f"http://127.0.0.1:{h.hub.port}", token, "mac", "Mac", t3=fake, state_dir=tmp_path
+    )
+    for _ in range(30):
+        b.tick()
+    items = h.get(h.owner, "/api/live/thread?id=mac/t1&limit=1000")[1]["items"]
+    assert len(items) == 40  # every good row arrived over a few ticks; only the bad one is gone
+    assert not b.backlog

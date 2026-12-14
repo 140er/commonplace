@@ -47,6 +47,7 @@ CLAUDE_WINDOW_S = 6 * 3600  # follow Claude Code transcripts touched in the last
 CLAUDE_RUNNING_S = 45  # a transcript written this recently is a running session
 MAX_TEXT = 8000
 MAX_BATCH_BYTES = 384 << 10  # well under the hub's 1 MiB request cap
+MAX_POSTS = 64  # publish requests per tick, including splits of a refused batch
 MAX_BACKLOG = 20_000  # unpublished rows kept for retry
 MAX_SENT = 50_000  # digests kept before pruning
 MAX_READ = 4 << 20  # bytes of one transcript read per tick
@@ -404,8 +405,8 @@ class ClaudeSource:
                 state["skip"] = "unknown"  # 10 min without an entrypoint: an old format
                 continue
             if stat.st_size > state["offset"] and not unchanged:
-                state["checked_size"] = stat.st_size
                 fresh = self._read(path, state)
+                state["checked_size"] = stat.st_size  # only after a read that worked
             if state["skip"] is not False:
                 continue  # a T3 session, or not yet known whether it is one
             running = now - stat.st_mtime < CLAUDE_RUNNING_S
@@ -540,6 +541,7 @@ class Bridge:
         # Rows read from a source but not yet accepted by the hub. Sources move their own
         # cursors as they read, so a failed publish keeps its rows here and retries them.
         self.backlog: dict = {}
+        self.chunk_rows = 500  # items per publish request; shrinks while a bad row is isolated
         # outbox id -> [ok, detail] (None while sending), kept on disk so a re-offered message
         # is never sent twice, not even across a restart.
         self.delivered_file = (
@@ -612,23 +614,32 @@ class Bridge:
         chunk, size = [], 0
         for entry in fresh_items:
             weight = len(json.dumps(entry[2], ensure_ascii=False).encode()) + 16
-            if chunk and (size + weight > MAX_BATCH_BYTES or len(chunk) >= 500):
+            if chunk and (size + weight > MAX_BATCH_BYTES or len(chunk) >= self.chunk_rows):
                 batches.append(([], chunk))
                 chunk, size = [], 0
             chunk.append(entry)
             size += weight
         if chunk:
             batches.append(([], chunk))
-        sent = 0
+        sent, self._posts, self._starved, self._refused = 0, MAX_POSTS, False, False
         for bt, bi in batches:
             sent += self._post(kinds, bt, bi)
+        # A refused batch the budget could not split far enough: smaller chunks next tick, so
+        # the bad row ends up alone; grow back once ticks go through.
+        self.chunk_rows = (
+            max(1, self.chunk_rows // 4) if self._starved else min(500, self.chunk_rows * 2)
+        )
         self.last_publish = now
         self._prune({t["id"] for t in threads})
         return sent
 
-    def _post(self, kinds, bt, bi, depth=0) -> int:
-        """Publish one batch. A batch the hub refuses as invalid is split in halves so only
-        the rows it really refuses are dropped; other errors propagate and are retried."""
+    def _post(self, kinds, bt, bi) -> int:
+        """Publish one batch. A batch the hub refuses as invalid is split in halves until the
+        refused rows stand alone; only those are dropped. At most MAX_POSTS requests a tick:
+        rows not reached stay in the backlog for the next tick. Other errors propagate."""
+        if self._posts <= 0:
+            return 0  # out of requests this tick; the rows stay in the backlog
+        self._posts -= 1
         body = {
             "host": self.host,
             "label": self.label,
@@ -641,29 +652,28 @@ class Bridge:
             answer = _request(
                 self.hub + "/api/live/publish", method="POST", token=self.token, body=body
             )
-            skipped = (answer.get("changed") or {}).get("skipped") or 0
-            if skipped:
-                log.warning("hub skipped %d items whose thread it does not know", skipped)
         except HttpError as exc:
             if exc.status not in (400, 413):
                 raise  # network trouble, 5xx, 429: keep the rows and retry next tick
             rows = bt + bi
-            if len(rows) > 1 and depth < 6:  # at most ~2^7 requests for one refused chunk
-                half = len(rows) // 2
-                halves = [rows[:half], rows[half:]]
-                return sum(
-                    self._post(
-                        kinds,
-                        [r for r in part if r[0][0] == "t"],
-                        [r for r in part if r[0][0] == "i"],
-                        depth + 1,
-                    )
-                    for part in halves
+            self._refused = True
+            if self._posts <= 0:
+                self._starved = True  # could not split far enough this tick
+                return 0
+            if len(rows) == 1:
+                log.warning("hub refused a row for good: %s", exc)
+                self.backlog.pop(rows[0][0], None)
+                return 0
+            half = len(rows) // 2
+            return sum(
+                self._post(
+                    kinds, [r for r in part if r[0][0] == "t"], [r for r in part if r[0][0] == "i"]
                 )
-            log.warning("hub refused %d rows for good: %s", len(rows), exc)
-            for k, _, _ in rows:
-                self.backlog.pop(k, None)
-            return 0
+                for part in (rows[:half], rows[half:])
+            )
+        skipped = (answer.get("changed") or {}).get("skipped") or 0
+        if skipped:
+            log.warning("hub skipped %d items whose thread it does not know", skipped)
         for k, digest, _ in bt + bi:
             self.sent[k] = digest
             if self.backlog.get(k, (None,))[0] == digest:
