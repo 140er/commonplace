@@ -717,11 +717,12 @@ def test_the_start_refusal_on_a_card_names_the_real_place_for_each_step_of_a_gui
 
     def body(page, label, context):
         # 1. No machine at all: bots run code on a runner machine, which is set up in Admin.
+        # The Deck look names the problem once and leaves the place to the link (#841).
         refusal(
             page,
             label,
             "no-machine",
-            "Set one up in Admin",
+            "No runner machine is set up" if ui == "deck" else "Set one up in Admin",
             "Open Admin > Runner machines",
             "#/admin",
         )

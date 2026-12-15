@@ -36,6 +36,10 @@ PIN_PUBLIC = {
     ("POST", "/api/runner-pairing/check"),
     # The machine setup launcher: one text for every caller, no secret in it.
     ("GET", "/machine-setup.sh"),
+    # Live host pairing: the one-time pairing code is the only credential.
+    ("GET", "/api/live/install"),
+    # The live bridge program: one text for every caller, no secret in it.
+    ("GET", "/api/live/bridge.py"),
     ("POST", "/app/auth/"),
     ("POST", "/app/auth/email"),
     ("POST", "/app/auth/email/verify"),

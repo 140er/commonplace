@@ -8,8 +8,10 @@ import time
 import pytest
 
 from commonplace import events
+from commonplace.account import deletion
 from commonplace.live import store as live_store
 from tests._bots_helpers import bots_hub_fixture  # noqa: F401
+from tests._commonplace_account_helpers import site_fixture  # noqa: F401
 
 THREAD = {
     "id": "mcp:abc",
@@ -367,3 +369,22 @@ def test_pairing_a_host_keeps_other_hosts_bridges(live, monkeypatch):
     assert publish(h, token=tokens["mac-studio"], host="mac-studio")[0] == 200
     assert publish(h, token=tokens["mac"], host="mac")[0] == 200
     assert "command -v python3" in pairing.create(h.hub.db, owner, "x", "")["command"]
+
+
+def test_pairing_codes_are_exported_without_their_hash_and_leave_with_the_account(
+    site, monkeypatch
+):
+    session = site.session(site.alice, site.alice_home)
+    status, made = site.json("POST", "/api/live/hosts", session=session, body={"host": "laptop"})
+    assert status == 201, made
+    stored = site.rows("SELECT code_hash FROM live_pairings")[0]["code_hash"]
+    archive = site.export(site.alice, site.alice_home)
+    exported = archive.rows("account/live_pairings.ndjson")
+    assert [(r["host"], r["code_hash"]) for r in exported] == [("laptop", "[redacted]")]
+    code = made["command"].split("code=")[1].split("'")[0]
+    assert stored not in archive.text() and code not in archive.text()
+    monkeypatch.setenv("COMMONPLACE_ACCOUNT_DELETION", "on")
+    body = {"confirm": "alice@example.test"}
+    assert site.json("POST", "/api/account/deletion", session=session, body=body)[0] == 200
+    assert deletion.purge(site.gateway, site.alice)["state"] == "purged"
+    assert site.rows("SELECT * FROM live_pairings") == []
