@@ -609,6 +609,27 @@ def tokenless_http_hub(monkeypatch):
 
 
 @pytest.fixture
+def unsynced_sqlite(monkeypatch):
+    """Open this test's SQLite databases without fsync.
+
+    A browser page loads dozens of requests against an in-process gateway whose stores commit on
+    nearly every one of them. On a disk with tens of milliseconds per fsync (a busy shared runner)
+    that is seconds per page, and the page's own waits time out. These databases are throwaway: the
+    test checks what the page shows, not that a commit survives a power cut.
+    """
+    import sqlite3
+
+    connect = sqlite3.connect
+
+    def unsynced(*args, **kwargs):
+        conn = connect(*args, **kwargs)
+        conn.execute("PRAGMA synchronous=OFF")
+        return conn
+
+    monkeypatch.setattr(sqlite3, "connect", unsynced)
+
+
+@pytest.fixture
 def tmp_dir():
     """Create and auto-cleanup a temporary directory."""
     d = tempfile.mkdtemp(prefix="mempalace_test_")

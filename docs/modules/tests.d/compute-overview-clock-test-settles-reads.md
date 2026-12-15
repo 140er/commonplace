@@ -1,0 +1,2 @@
+- **Promises:** The compute overview's clock-driven browser test steps the fake page clock only after every overview read the page started has been answered and handled, and counts automatic reads from one explicit read of the settled page, so real latency can neither time a read out on the fake clock nor add an unexpected read; no timeout is raised and no test is skipped.
+- **Tests:** `tests/test_compute_overview_browser.py` (`test_the_overview_refreshes_by_itself_and_stops_when_the_page_is_hidden`) settles reads with `_settle` before each clock step.

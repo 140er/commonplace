@@ -40,12 +40,12 @@ SCREENS = ["desktop", "phone"]
 
 
 @pytest.fixture
-def served(tmp_path, monkeypatch):
+def served(tmp_path, monkeypatch, unsynced_sqlite):
     yield from _serve(tmp_path, monkeypatch)
 
 
 @pytest.fixture
-def served_empty(tmp_path, monkeypatch):
+def served_empty(tmp_path, monkeypatch, unsynced_sqlite):
     yield from _serve(tmp_path, monkeypatch, machine=False)
 
 
@@ -269,7 +269,29 @@ def _open(browser, fx, ui, size, cookie=None, viewport=None, touch=False):
             else None
         ),
     )
+    page.in_flight = in_flight = set()
+    page.on("request", lambda r: in_flight.add(r) if "/api/compute/" in r.url else None)
+    page.on("requestfinished", lambda r: in_flight.discard(r))
+    page.on("requestfailed", lambda r: in_flight.discard(r))
     return context, page, errors
+
+
+def _settle(page):
+    """Return once every API read the page started has been answered and the page has handled the reply.
+
+    Under the fake page clock a read's own 10 s timeout is a fake timer: stepping the clock while a reply
+    is still on its way times that read out, and the page then says it could not refresh.
+    """
+    while page.in_flight:
+        request = next(iter(page.in_flight))
+        response = request.response()
+        if response is not None:
+            response.finished()
+        page.in_flight.discard(request)
+    # A message task is not a fake timer: it runs after the reply's own tasks.
+    page.evaluate(
+        "() => new Promise(resolve => { const c = new MessageChannel(); c.port1.onmessage = resolve; c.port2.postMessage(0); })"
+    )
 
 
 def _visit(page, fx, ui):
@@ -1036,7 +1058,12 @@ def test_fleet_rows_paused_no_match_and_a_whole_runner_detail_are_captured(serve
         )
         page.locator("[data-ov-top]").scroll_into_view_if_needed()
         _shot(page, f"{label}-93-paused")
-        page.get_by_role("button", name="Resume automatic updates").click()
+        # Resuming starts a read of its own, and an explicit Refresh while a read is in flight is not a second read:
+        # let that one land before the filter is set and the Refresh below has to be the read that resets it.
+        with page.expect_response(lambda response: response.url.endswith(OVERVIEW)) as resumed:
+            page.get_by_role("button", name="Resume automatic updates").click()
+        resumed.value.finished()
+        page.evaluate("() => new Promise(resolve => setTimeout(resolve, 0))")
         # No match: the status filter holds a status that no longer exists after the next read.
         page.get_by_role("button", name=re.compile(r"need attention$")).click()
         page.route(
@@ -1589,49 +1616,64 @@ def test_the_overview_refreshes_by_itself_and_stops_when_the_page_is_hidden(serv
             reads = _count_reads(page)
             _visit(page, fx, ui)
             _go(page, fx, ui)
-            assert len(reads) == 1, reads
 
             def barrier():
-                # A round trip to the page: every request it made before this call has been reported by now.
-                page.evaluate("0")
+                # Every read the page made has been answered and handled, and reported to us, by now.
+                _settle(page)
+
+            # The cloud workspaces below load on their own time, and the overview reads again, on its next ten-second
+            # clock tick, once their list has changed. Let that tick pass, then take one explicit read: every
+            # interval below is counted from a read of the settled page.
+            expect(page.locator(".compute-ws-row")).to_have_count(7)
+            barrier()
+            page.clock.run_for(10000)
+            barrier()
+            with page.expect_request(lambda r: r.url.endswith(OVERVIEW)):
+                page.get_by_role("button", **REFRESH).first.click()
+            barrier()
+            first = len(reads)
 
             page.clock.run_for(29000)
             barrier()
-            assert len(reads) == 1, "no read before the interval is over"
+            assert len(reads) == first, "no read before the interval is over"
             with page.expect_request(lambda r: r.url.endswith(OVERVIEW)):
                 page.clock.run_for(2000)
+            barrier()
             expect(page.locator(".compute-ov-meta")).to_contain_text(
                 "It refreshes every 30 seconds while this tab is visible"
             )
-            assert len(reads) == 2, "one read after 30 seconds"
+            assert len(reads) == first + 1, "one read after 30 seconds"
             # A hidden page does not read.
             page.evaluate(
                 "Object.defineProperty(document, 'hidden', {value: true, configurable: true})"
             )
             page.clock.run_for(65000)
             barrier()
-            assert len(reads) == 2, "a hidden page does not read"
+            assert len(reads) == first + 1, "a hidden page does not read"
             with page.expect_request(lambda r: r.url.endswith(OVERVIEW)):
                 page.evaluate(
                     "Object.defineProperty(document, 'hidden', {value: false, configurable: true});"
                     " document.dispatchEvent(new Event('visibilitychange'))"
                 )
-            assert len(reads) == 3, "coming back reads at once"
+            barrier()
+            assert len(reads) == first + 2, "coming back reads at once"
             # Pausing stops the automatic reads (and says so); resuming reads at once.
             page.get_by_role("button", name="Pause automatic updates").click()
             expect(page.locator(".compute-ov-meta")).to_contain_text("Automatic updates are paused")
+            barrier()
             page.clock.run_for(95000)
             barrier()
-            assert len(reads) == 3, "paused: no automatic read"
+            assert len(reads) == first + 2, "paused: no automatic read"
             with page.expect_request(lambda r: r.url.endswith(OVERVIEW)):
                 page.get_by_role("button", name="Resume automatic updates").click()
-            assert len(reads) == 4
+            barrier()
+            assert len(reads) == first + 3
             # Leaving the screen stops the refresh.
             page.evaluate("location.hash = '#/'")
             barrier()
             page.clock.run_for(65000)
             barrier()
-            assert len(reads) == 4, "a screen that is gone does not read"
+            assert len(reads) == first + 3, "a screen that is gone does not read"
             assert errors == []
             context.close()
         finally:
