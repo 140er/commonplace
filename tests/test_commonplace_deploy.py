@@ -27,7 +27,8 @@ def test_image_installs_repo_and_runs_as_nonroot():
     # No build stage: the web app ships as plain files, the runtime is the Python base.
     assert text.startswith("FROM python:3.12-slim\n")
     assert "node" not in text.lower() and "npm " not in text
-    assert 'RUN pip install ".[commonplace]"\n' in text
+    assert 'RUN pip install -c constraints.txt ".[commonplace]"\n' in text
+    assert "COPY deploy/commonplace/constraints.txt ./constraints.txt\n" in text
     users = re.findall(r"^USER (.+)$", text, re.MULTILINE)
     assert users == ["10001:10001"]
     assert "COMMONPLACE_DATA=/data" in text

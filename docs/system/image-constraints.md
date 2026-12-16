@@ -1,0 +1,3 @@
+### Reproducible image builds
+
+The Commonplace image used to install `.[commonplace]` with unpinned pip, so a new upstream release could break a deploy at the embedding warm-up step even though the tested lock was fine (tokenizers 1.0.0 did exactly that on 16 Dec 2026, which stopped two deploys before anything was recreated; the running release was untouched). The image now installs with `-c constraints.txt`, a file of exact versions generated from `uv.lock`, and `tokenizers` is capped below 1 in `pyproject.toml`. When dependencies change, regenerate the file with `uv export --no-dev --extra commonplace --no-emit-project --no-hashes --no-annotate > deploy/commonplace/constraints.txt`; a test fails if it drifts from the lock.

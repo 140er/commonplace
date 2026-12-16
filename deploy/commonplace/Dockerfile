@@ -16,11 +16,14 @@ RUN groupadd --gid 10001 commonplace \
 
 WORKDIR /opt/commonplace
 COPY pyproject.toml README.md ./
+# Exact dependency versions from uv.lock, so an image build resolves the same
+# packages as the tested lock instead of whatever PyPI published last.
+COPY deploy/commonplace/constraints.txt ./constraints.txt
 COPY mempalace/ ./mempalace/
 COPY commonplace/ ./commonplace/
 ARG COMMONPLACE_BUILD_COMMIT=""
 RUN python -c "import os, pathlib, re; sha = os.environ['COMMONPLACE_BUILD_COMMIT']; assert not sha or re.fullmatch(r'(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})', sha), 'Invalid build commit'; pathlib.Path('commonplace/web/_build_commit.txt').write_text(sha + chr(10), encoding='ascii')"
-RUN pip install ".[commonplace]"
+RUN pip install -c constraints.txt ".[commonplace]"
 
 USER 10001:10001
 # Warm MiniLM through the same factory the workers use. HOME's cache is
