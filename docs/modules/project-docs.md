@@ -3,6 +3,7 @@
 - **Paths:** `.claude/`, `AGENTS.md`, `CHANGELOG.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `HUB-DESIGN.md`, `INSPIRATION-REPOS.md`, `LICENSE`, `MISSION.md`, `PRODUCT-DESIGN.md`, `README.md`, `REPORT.md`, `REVIEW.md`, `ROADMAP.md`, `SECURITY.md`, `openarena-claim.txt`, `design/`, `docs/`
 - **Owns:**
 
+  - The Commonplace rewrite plan, scope and per-phase evidence in `docs/rewrite/` (Dutch).
   - `docs/compute/execution-contract.md` documents default-denied script self-approval, task-required scope storage, durable denial and outcome auditing and held-handle sealed execution snapshots.
   - The read-only instance console operator and API guide in `docs/instance-admin.md`.
 
