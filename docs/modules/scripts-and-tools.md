@@ -3,6 +3,8 @@
 - **Paths:** `scripts/`, `tools/`, `benchmarks/`
 - **Owns:**
 
+  - Phase 4 of the rewrite (16 Dec 2026), part 3: `scripts/web-build/`, the bundler of the old frontend, is deleted; the fresh-user journey teardown waits up to 180 s for an in-flight memory write.
+
   - Phase 4 of the rewrite (16 Dec 2026), part 2: `scripts/capy_art.py`, the art generator of the old Deck, is deleted with its test.
 
   - Maintenance and release scripts, review tooling, evaluation scripts and benchmarks.
