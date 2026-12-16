@@ -112,7 +112,9 @@ def test_build_marker_recipe_and_compose():
     root = Path(__file__).resolve().parents[1]
     recipe = (root / "deploy/commonplace/Dockerfile").read_text()
     assert 'ARG COMMONPLACE_BUILD_COMMIT=""' in recipe
-    assert recipe.index("_build_commit.txt") < recipe.index('RUN pip install ".[commonplace]"')
+    assert recipe.index("_build_commit.txt") < recipe.index(
+        'RUN pip install -c /opt/commonplace-constraints.txt ".[commonplace]"'
+    )
     compose = yaml.safe_load((root / "deploy/compose.host.yml.example").read_text())
     assert compose["services"]["commonplace"]["build"]["args"] == {
         "COMMONPLACE_BUILD_COMMIT": "${COMMONPLACE_BUILD_COMMIT:-}"

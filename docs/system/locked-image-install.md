@@ -1,0 +1,3 @@
+### Production image installs the locked versions (16 Dec 2026)
+
+The production Dockerfile used `pip install ".[commonplace]"`, which ignores `uv.lock` and resolves the newest PyPI releases. On 15 Dec 2026 `tokenizers` 1.0.0 dropped `Tokenizer.enable_truncation`, so the MiniLM warm-up step failed inside chromadb's onnx embedder and every deploy stopped at the image build while `develop` stayed green. The image now exports the lock to a pip constraints file in a first stage (uv stays there) and installs with `-c`, so it gets `tokenizers` 0.23.3 and `chromadb` 1.5.9 like the tests. Updating a dependency is a deliberate `uv.lock` change. Regression test: `tests/test_deploy_dockerfile.py`.

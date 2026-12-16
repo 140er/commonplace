@@ -1,3 +1,13 @@
+# Turn uv.lock into a pip constraints file, so the image installs the exact
+# versions the tests ran against instead of resolving the newest PyPI releases.
+# uv stays in this stage and never reaches the runtime image.
+FROM python:3.12-slim AS locked-requirements
+COPY --from=ghcr.io/astral-sh/uv:0.5 /uv /bin/uv
+WORKDIR /lock
+COPY pyproject.toml uv.lock ./
+RUN uv export --frozen --no-dev --no-emit-project --extra commonplace --no-hashes \
+    --output-file constraints.txt
+
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
@@ -16,11 +26,12 @@ RUN groupadd --gid 10001 commonplace \
 
 WORKDIR /opt/commonplace
 COPY pyproject.toml README.md ./
+COPY --from=locked-requirements /lock/constraints.txt /opt/commonplace-constraints.txt
 COPY mempalace/ ./mempalace/
 COPY commonplace/ ./commonplace/
 ARG COMMONPLACE_BUILD_COMMIT=""
 RUN python -c "import os, pathlib, re; sha = os.environ['COMMONPLACE_BUILD_COMMIT']; assert not sha or re.fullmatch(r'(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})', sha), 'Invalid build commit'; pathlib.Path('commonplace/web/_build_commit.txt').write_text(sha + chr(10), encoding='ascii')"
-RUN pip install ".[commonplace]"
+RUN pip install -c /opt/commonplace-constraints.txt ".[commonplace]"
 
 USER 10001:10001
 # Warm MiniLM through the same factory the workers use. HOME's cache is

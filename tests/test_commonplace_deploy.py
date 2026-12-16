@@ -24,10 +24,11 @@ HOOK = ROOT / "backup-hook.sh"
 
 def test_image_installs_repo_and_runs_as_nonroot():
     text = DOCKERFILE.read_text()
-    # No build stage: the web app ships as plain files, the runtime is the Python base.
-    assert text.startswith("FROM python:3.12-slim\n")
+    # The web app ships as plain files, the runtime is the Python base; the only
+    # extra stage turns uv.lock into the constraints the install uses.
+    assert text.startswith("# ") and "FROM python:3.12-slim AS locked-requirements\n" in text
     assert "node" not in text.lower() and "npm " not in text
-    assert 'RUN pip install ".[commonplace]"\n' in text
+    assert 'RUN pip install -c /opt/commonplace-constraints.txt ".[commonplace]"\n' in text
     users = re.findall(r"^USER (.+)$", text, re.MULTILINE)
     assert users == ["10001:10001"]
     assert "COMMONPLACE_DATA=/data" in text
