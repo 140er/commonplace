@@ -1,16 +1,15 @@
 # Rewrite Commonplace: plan
 
-Status: voorstel, 16 dec 2026. Hoort bij [SCOPE.md](SCOPE.md). Nog geen code.
+Status: besloten, 16 dec 2026 (keuzes van Jeffrey 17:11-17:13 CET). Hoort bij [SCOPE.md](SCOPE.md). Nog geen code.
 
 ## Aanpak in één zin
 
-Geen big bang: we bouwen een nieuwe, kleine chat-eerst app bovenop de bestaande backend (live-store, bridge,
-auth, memory), maken die het startscherm, en zetten de oude schermen pas uit als de nieuwe app ze overbodig maakt.
+Een volledig nieuwe, kleine chat-eerst frontend op de bestaande backend; alle oude pagina's gaan weg, de
+backend blijft en krijgt alleen wat chats nodig hebben.
 
-Waarom niet alles weggooien: de memory-kern, auth, de bridge en de live-store (PR #842) werken en zijn
-gedeployed. Het probleem zit in wat de bridge publiceert, in het niet-geteste verstuurpad en in een te grote,
-versnipperde interface. Een volledige herbouw van ~170.000 regels Python zou maanden kosten voordat Jeffrey er
-iets van merkt. Zie open beslissing 1.
+Waarom de backend blijft: memory, auth, de bridge en de live-store (PR #842) werken en zijn gedeployed. Het
+probleem zit in wat de bridge publiceert, in het niet-geteste verstuurpad en in een te grote, versnipperde
+interface. Die interface vervangen we helemaal.
 
 ## Huidige architectuur (kort)
 
@@ -32,29 +31,59 @@ Losse Claude Code-sessies: bridge leest `~/.claude/projects` (laatste 6 uur), al
 ## Doelarchitectuur
 
 ```
-bridge (per host)                         Commonplace
- ├─ index: ALLE threads, alleen metadata   ├─ live-store: threads (volledig), items (lui geladen)
- │   (id, titel, project, status, model,   ├─ zoekindex: titel/project/laatste tekst (SQLite FTS)
- │   updated, archived, laatste regel)     ├─ outbox met statussen: queued → delivered →
- ├─ items: alleen voor actieve threads     │   agent bezig → beantwoord | failed(reden)
- │   + op verzoek ("fetch") voor oude      ├─ push: NEEDS-JEFFREY / DONE → telefoon
- ├─ commando's uit outbox: send, fetch,    └─ nieuwe app-shell (PWA): Inbox · Chat · Zoeken · Hosts
- │   (later) stop/archive/new                  oude schermen onder "Meer"
- └─ Claude Code: chat via resume (S1)
+bridge (per host)                         Commonplace backend            Nieuwe frontend (PWA)
+ ├─ index: ALLE threads, alleen metadata   ├─ live-store: threads (alle),  ├─ Inbox (chatlijst)
+ │   (id, titel, project, status, model,   │   items lui, met vervaltijd   ├─ Chat
+ │   updated, archived, laatste regel,     ├─ zoekindex (SQLite FTS)       ├─ Zoeken
+ │   parent/kind-relatie)                  ├─ outbox: send, fetch          └─ Hosts
+ ├─ items: actieve threads + op verzoek    │   queued → delivered →
+ ├─ outbox: send, fetch                    │   agent bezig → beantwoord |
+ └─ Claude Code: alleen lezen              │   failed(reden)
+                                           └─ push: NEEDS-JEFFREY / DONE
 ```
 
 Kernwijzigingen:
 
-1. **Index los van inhoud.** De bridge stuurt metadata van alle threads (een paar KB per thread, ~4.535 rijen
-   eenmalig, daarna alleen wijzigingen). Berichten publiceert hij alleen voor actieve threads, en voor oude
-   threads pas als iemand ze opent: de app zet een `fetch`-commando in de outbox, de bridge haalt de
-   `bounded`-snapshot en publiceert die. Dit vervangt het 3-dagenvenster.
-2. **Outbox wordt een commandokanaal.** Naast `send` komen `fetch` en later `stop`, `archive`, `new`. Elke rij
-   heeft een zichtbare status en een leesbare foutreden.
-3. **Eén nieuwe app-shell.** Vier schermen, telefoon eerst, gebouwd op de bestaande `/api/live/*`-routes en SSE.
-   Het visuele ontwerp komt uit de Fable-ontwerpthread (f2fc43b6); deze rewrite levert logica en structuur.
-4. **Orchestrator-label.** Een thread is orchestrator als Jeffrey hem pint of als hij aan een regel voldoet
-   (zie open beslissing 4). Gepinde threads staan altijd bovenaan, ongeacht leeftijd.
+1. **Index los van inhoud.** De bridge stuurt metadata van alle threads (~4.535 rijen eenmalig, daarna alleen
+   wijzigingen), inclusief het eigen model van elke thread en welke thread welke andere startte. Berichten
+   publiceert hij voor actieve threads; voor oude threads pas als Jeffrey ze opent (`fetch` via de outbox).
+   Dit vervangt het 3-dagenvenster.
+2. **Spiegel met vervaltijd.** Items van threads die alleen via `fetch` zijn opgehaald vallen na een vaste periode
+   zonder openen weer uit de spiegel (voorstel: 14 dagen, instelbaar). De metadata blijft, zodat de chat in de
+   lijst en zoekresultaten blijft staan. De host houdt altijd het volledige verslag.
+3. **Geen modelkeuze.** Versturen gaat via `t3 thread send`; T3 gebruikt het model dat de thread al heeft.
+   De frontend toont het model alleen als label. Geen startlijst, geen sleutelcontrole, geen "Choose a model".
+   Het `choose_model_first`-pad uit de oude startlijst wordt niet aangeroepen door de nieuwe frontend.
+4. **Orchestrator-herkenning.** Een thread telt als orchestrator als (a) Jeffrey hem pint, (b) titel of topic
+   "lead" of "orchestrator" bevat (hoofdletterongevoelig, heel woord), of (c) hij andere threads heeft gestart
+   (parent-relatie uit T3). Orchestrators staan bovenaan, ongeacht leeftijd. Pinnen wordt in de live-store
+   bewaard per workspace.
+5. **Losse Claude Code-sessies alleen lezen.** `can_send` blijft `false`; de frontend toont **Verder in T3**:
+   een link die T3 op die host opent (desktop: T3-app; telefoon: T3-web als die bereikbaar is, anders de
+   instructie met het sessie-id om te kopiëren).
+6. **Bevestiging na 7 dagen stilte.** De frontend vraagt bevestiging als `updated_at` van de thread 7 dagen of
+   ouder is. De backend controleert hetzelfde (een `live_send` zonder `confirm_stale` naar zo'n thread wordt
+   geweigerd met een duidelijke reden), zodat ook MCP-aanroepen niet per ongeluk oude threads wekken.
+
+## Backend: wat blijft en wat de nieuwe frontend gebruikt
+
+De nieuwe frontend praat alleen met deze delen. Die blijven en worden waar nodig uitgebreid:
+
+| Deel | Waarvoor |
+|---|---|
+| `commonplace/live/` (bridge, store, routes, tools, pairing, service) | Chatlijst, berichten, versturen, SSE, hosts koppelen |
+| Auth en sessies (`auth.py`, `session.py`, `email_auth.py`, `oauth/`, `social/`) | Inloggen |
+| Workspaces, tokens en scopes (`policy.py`, `admission.py`, connection-tokens) | Wie mag lezen en versturen |
+| `phone_push/` | Pushmeldingen voor `NEEDS-JEFFREY:` en `DONE:` |
+| `redact.py` | Secrets uit berichten houden |
+| Transcript-sync (`sync_*.py`, `capture.py`, `capture_client.py`) | Volledige tekst van oude chats doorzoekbaar (S1) |
+| Memory-kern en MCP-server | Agents gebruiken memory en `live_*` zoals nu |
+| Gateway en webserver (`gateway.py`, statische bestanden) | Serveert de nieuwe frontend |
+
+De backend van oude functies (boards, bots, compute, runners, budgets, decide, rules, projectchat, deck-data)
+blijft voorlopig staan, want agents en MCP-tools kunnen er nog van afhangen. Hun pagina's verdwijnen wel. Of
+die backend later weg kan, is een apart besluit na de rewrite. Dit plan verwijdert geen backend die nog door MCP
+of agents wordt aangeroepen.
 
 ## Fasen
 
@@ -65,76 +94,71 @@ Deploy naar edge2 en het opnieuw installeren van bridges gebeurt alleen op Jeffr
 
 - Doel: we weten wat werkt. Versturen vanaf `#/live` is end-to-end bewezen of de fout is gevonden en gefixt.
   `commonplace-sync.service` draait weer.
-- Werk: e2e-test van het verstuurpad (testthread op t3code-home); oorzaak van de sync-failure (missende venv)
-  oplossen; nulmeting: threads per host in T3 vs in Commonplace, laadtijden lijst/chat op telefoon.
+- Werk: e2e-test van het verstuurpad (testthread op t3code-home, zonder modelkeuze in Commonplace); oorzaak van de
+  sync-failure (missende venv) oplossen; nulmeting: threads per host in T3 vs in Commonplace, laadtijden
+  lijst/chat op telefoon; vastleggen waar "Choose a model" nu verschijnt.
 - Verificatie: screenrecording telefoon → bericht → antwoord in Commonplace; `systemctl --user status
   commonplace-sync` active; nulmeting-tabel in de PR.
 
-### Fase 1: alle chats zichtbaar
+### Fase 1: alle chats in de backend
 
-- Doel: 100% van de niet-verwijderde T3-threads per host staat in Commonplace (tolerantie 0,5%); lijst laadt in
-  < 1 s bij 5.000+ threads.
-- Werk: bridge splitst index en items; venster weg voor metadata; `fetch` op verzoek; store en `/api/live`
-  pagineren de lijst; FTS-index op titel, project, laatste tekst; archief-filter.
+- Doel: 100% van de niet-verwijderde T3-threads per host staat in de live-store (tolerantie 0,5%); `/api/live`
+  geeft de lijst gepagineerd in < 300 ms bij 5.000+ threads.
+- Werk: bridge splitst index en items; venster weg voor metadata; parent-relatie en model meesturen; `fetch` op
+  verzoek; vervaltijd voor opgehaalde items; FTS-index op titel, project, laatste tekst; archief-filter;
+  orchestrator-herkenning en pinnen in de store.
 - Verificatie: script vergelijkt T3 `shell`-telling met `/api/live`-telling per host; tests voor bridge (index
-  zonder venster, fetch) en store (paginering, zoeken); meting publish-volume bij eerste sync (< 5 MB).
+  zonder venster, fetch, parent-relatie), store (paginering, zoeken, vervaltijd, orchestrator-regels);
+  meting publish-volume bij eerste sync (< 5 MB).
 
 ### Fase 2: met elke chat praten
 
-- Doel: een bericht naar een thread van 30+ dagen oud komt binnen 5 s aan (host online) en het antwoord
-  verschijnt live. Mislukte aflevering toont een reden in gewone taal.
+- Doel: een bericht naar een thread van 30+ dagen oud komt binnen 5 s aan (host online), met het eigen T3-model,
+  en het antwoord verschijnt live. Mislukte aflevering toont een reden in gewone taal.
 - Werk: outbox-statussen uitbreiden (afgeleverd, agent bezig, beantwoord); wachtrij per offline host met
-  annuleren; thread die na `send` weer actief wordt automatisch items laten publiceren.
+  annuleren; 7-dagenbevestiging in `send` en `live_send`; thread die na `send` weer actief wordt automatisch
+  items laten publiceren.
 - Verificatie: e2e op beide hosts (t3code-home en Mac), oude en gearchiveerde thread; test voor Mac offline →
-  bericht wacht → Mac online → afgeleverd.
+  bericht wacht → Mac online → afgeleverd; test dat een send zonder bevestiging naar een 7+ dagen stille thread
+  wordt geweigerd.
 
-### Fase 3: nieuwe app, telefoon eerst
+### Fase 3: nieuwe frontend, telefoon eerst
 
-- Doel: vanaf het openen van de app tot een verstuurd bericht in een bestaande chat: maximaal 3 tikken.
-  Lijst en chat < 1 s op een middenklasse telefoon via 4G. Pushmelding voor `NEEDS-JEFFREY:` binnen 10 s.
-- Werk: app-shell met Inbox, Chat, Zoeken, Hosts; PWA-manifest en installatie; pinnen; push via de bestaande
-  `phone_push`-module; oude schermen achter **Meer**; `#/` opent de Inbox.
-- Verificatie: browser-walkthrough op telefoonformaat (opname), Lighthouse-meting, tikteller per flow uit
-  SCOPE.md, Jeffrey test op zijn eigen telefoon (dat is zijn moment om "bruikbaar" te zeggen of niet).
+- Doel: van inloggen tot de chatlijst nul tussenschermen; van openen tot een verstuurd bericht in een bestaande
+  chat maximaal 3 tikken; lijst en recente chat < 1 s, oude chat < 3 s op een middenklasse telefoon via 4G;
+  pushmelding voor `NEEDS-JEFFREY:` binnen 10 s.
+- Werk: nieuwe frontend met Inbox, Chat, Zoeken, Hosts; PWA-manifest en installatie; pinnen; orchestrators
+  bovenaan; archief-filter; 7-dagenbevestiging; **Verder in T3** bij losse Claude Code-sessies; push via
+  `phone_push`. Visueel ontwerp via de Fable-ontwerpthread (f2fc43b6); deze rewrite levert structuur en logica.
+- Verificatie: browser-walkthrough op telefoonformaat (opname); zoektest dat "Choose a model", "Pick a model" en
+  "geen model" niet in de nieuwe frontend voorkomen; Lighthouse-meting; tikteller per flow uit SCOPE.md;
+  Jeffrey test op zijn eigen telefoon.
 
-### Fase 4: losse Claude Code-sessies (should)
+### Fase 4: oude frontend weg
 
-- Doel: Jeffrey kan antwoorden in een Claude Code-sessie die niet door T3 is gestart, of ziet duidelijk waarom
-  niet (sessie open in een terminal).
-- Werk: afhankelijk van open beslissing 3.
-- Verificatie: e2e op t3code-home met een testsessie; geen dubbele schrijver op één transcript.
-
-### Fase 5: opruimen
-
-- Doel: elk scherm dat overblijft wordt gebruikt; de rest is weg of bewust bevroren.
-- Werk: per oud scherm besluit van Jeffrey (open beslissing 2) uitvoeren; dode code en tests verwijderen.
-- Verificatie: lijst van verwijderde routes en modules in de PR; geraakte tests en guard-bestanden groen.
+- Doel: de nieuwe frontend is de enige; geen enkele oude pagina of route is nog bereikbaar.
+- Werk: alle oude statische pagina's, scripts, stijlen en hun frontendtests verwijderen (`commonplace/web/static/`
+  behalve wat de nieuwe frontend gebruikt); oude hash-routes (`#/board`, `#/bots`, `#/compute`, `#/decide`,
+  `#/console`, `#/rules`, `#/admin`, `#/memory`, `#/chat`, `#/start`, deck enz.) sturen door naar de Inbox.
+  Fase 3 en 4 kunnen in één release live gaan, zodat Jeffrey nooit een halve oude interface ziet.
+- Verificatie: lijst van verwijderde bestanden en routes in de PR; crawl van alle oude routes geeft de Inbox;
+  geraakte tests en guard-bestanden groen.
 
 ## Risico's
 
 | Risico | Gevolg | Maatregel |
 |---|---|---|
 | Eerste index-sync van ~4.535 threads belast hub of T3 | Trage bridge, 1 MiB-limiet | Metadata in batches onder `MAX_BATCH_BYTES`; items niet meesturen; meten in fase 1 |
-| Bericht naar een oude thread start een dure of verkeerde providersessie | Onverwacht gebruik | Bevestiging in de UI bij threads ouder dan N dagen; model/provider zichtbaar boven het invoerveld |
+| Bericht naar een oude thread start een dure providersessie | Onverwacht gebruik | 7-dagenbevestiging in frontend en backend; model zichtbaar als label boven het invoerveld |
+| T3 kent voor een oude thread het model niet meer | Versturen faalt | Fout van T3 in gewone taal tonen met **Verder in T3**; Commonplace kiest nooit zelf een model |
 | Versturen = op afstand een agent aansturen | Misbruik bij gelekte sessie | Alleen eigenaar en `agents:send` (trusted); bestaande redactie; audit van elke send in de outbox |
-| T3-API verandert (protocol 2, `bounded`, `shell`) | Bridge breekt stil | Versiecontrole in de bridge, host toont "bridge verouderd" in Hosts-scherm |
-| Mac vaak offline | Berichten blijven hangen | Zichtbare wachtstatus, verlopen na instelbare tijd, annuleren |
-| Claude Code-resume naast een open terminal | Twee schrijvers op één sessie | Alleen resume als het transcript > N minuten stil is; anders alleen lezen |
-| Rewrite botst met lopend UI-werk (Fable-thread) | Dubbel werk | Fase 3 visueel via thread f2fc43b6; wij leveren structuur en data |
-| Oude schermen breken bij verplaatsen | Regressies | Fase 3 verplaatst alleen navigatie; verwijderen pas in fase 5 na besluit |
+| T3-API verandert (protocol 2, `bounded`, `shell`) of geeft geen parent-relatie | Bridge breekt stil, orchestrators niet herkend | Versiecontrole in de bridge, Hosts-scherm toont "bridge verouderd"; zonder parent-relatie vallen we terug op titel/topic en pinnen |
+| Orchestrator-regel herkent te veel ("lead" in een gewone titel) | Lijst bovenaan te vol | Heel-woord-match; losmaken met een tik; meten in fase 1 |
+| Oude backend raakt zonder oude frontend in onbruik maar blijft draaien | Onderhoud, verwarring | Apart besluit na de rewrite; dit plan raakt die backend niet |
+| Iets in de oude frontend bleek toch nodig (bv. host toevoegen, token maken) | Jeffrey mist een functie | Fase 0 legt vast welke oude acties Jeffrey voor chats gebruikt; die komen in het Hosts-scherm |
+| Rewrite botst met lopend UI-werk (Fable-thread) | Dubbel werk | Visueel via thread f2fc43b6; wij leveren structuur en data |
 
-## Open beslissingen voor Jeffrey
+## Open beslissingen
 
-1. **Aanpak:** nieuwe app op de bestaande backend en oude schermen geleidelijk weg (aanbevolen), of echt alles
-   opnieuw bouwen vanaf nul?
-2. **Oude schermen:** board, bots, compute, decide, budgets, console, rules, deck-schermen: bevriezen onder
-   **Meer**, of nu al kiezen welke weg mogen?
-3. **Losse Claude Code-sessies:** antwoorden via `claude --resume` op de host (snel, maar risico op een tweede
-   schrijver), of zulke sessies alleen tonen en een knop "verder in T3" bieden?
-4. **Wat is een orchestrator:** alleen wat jij pint, of ook automatisch (bijvoorbeeld titel/topic met "lead" of
-   "orchestrator", of threads die andere threads starten)?
-5. **Gearchiveerde threads:** standaard verbergen achter een filter (aanbevolen) of gewoon in de lijst?
-6. **Bewaren:** oude chats alleen lui ophalen en na een tijd weer uit de mirror laten vallen (aanbevolen, host
-   houdt het volledige verslag), of alles permanent spiegelen?
-7. **Bevestiging bij oude threads:** vanaf hoeveel dagen stilte vraagt de app "weet je het zeker?" voor
-   versturen (voorstel: 7 dagen)?
+Geen. Alle beslissingen uit de eerste versie zijn door Jeffrey genomen (16 dec 17:11-17:13 CET, zie SCOPE.md).
+De vervaltijd voor opgehaalde chats (voorstel 14 dagen) is een instelling, geen besluit.
