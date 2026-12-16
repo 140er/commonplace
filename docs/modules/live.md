@@ -3,6 +3,8 @@
 - **Paths:** `commonplace/live/`, `tests/test_live.py`, `tests/test_live_bridge.py`, `tests/test_live_chats.py`, `tests/deck_live.mjs`, `tests/test_deck_live_js.py`, `commonplace/web/static/deck-live.js`, `commonplace/web/static/deck-live.css`, `docs/live.md`
 - **Owns:**
 
+  - With the rewrite's new app (16 Dec 2026), the chat list in `web/ui/` is how a person sees and messages live threads; `docs/live.md` describes that app (chat list, orchestrators, archive, search, pin, history on opening, read-only sessions with Verder in T3).
+
   - The chat list for the rewrite (16 Dec 2026): `GET /api/live/chats` (views all, orchestrators, archived; search over title, project, host, model and last line; pages of 50; the threads asking for the owner, pinned or running on top), `POST /api/live/pin`, `POST /api/live/cancel`, phone notifications for `NEEDS-JEFFREY:` and `DONE:` (`notify.py`, through the owner's phone subscription, no thread words), and the `fetch` outbox kind that asks a bridge for an old thread's history.
 
   - The live mirror of agent threads (card: Jeffrey's ask of 14 Dec 2026): the workspace file `live.sqlite3` (`live_hosts`, `live_threads`, `live_items`, `live_outbox`, one `live_counter` rev) in `store.py`, the in-process wake-ups for readers (`hub.py`), `/api/live*` (`routes.py`) and the MCP tools `live_status`, `live_read` (`threads:read`) and `live_send` (`agents:send`, trusted only) in `tools.py`.

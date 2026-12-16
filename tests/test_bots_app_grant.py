@@ -579,12 +579,6 @@ def test_settings_agents_grant_and_withdraw_with_one_consent_text(bots_hub):
     assert hub.get(hub.member, "/api/connections")[0] == 403
 
 
-def test_the_app_script_offers_the_buttons_and_the_server_consent(bots_hub):
-    source = open("commonplace/web/static/agents.js").read()
-    assert 'data-action="agent-bots"' in source and "bots_grantable" in source
-    assert "data-bots-chat-consent" in source and "bots_consent" in source
-
-
 # OAuth consent
 
 

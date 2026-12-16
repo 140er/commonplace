@@ -75,3 +75,19 @@ plus `tests/test_live.py` en `tests/test_live_bridge.py`: 351 geslaagd.
 | Host offline | bericht wacht tot 24 u en kan worden ingetrokken |
 
 Niet gedaan: dezelfde test op de Mac. De Mac draait bridge versie 1 en die moet na de deploy opnieuw gekoppeld worden.
+
+## Fase 3: nieuwe app, telefoon eerst
+
+`tests/test_chat_app_browser.py` (390×844, echte gateway, nep-host): na inloggen meteen de lijst, nergens een
+modelkeuze, volgende pagina, filter Orchestrators, zoeken, oude chat opent en haalt geschiedenis op,
+7-dagenbevestiging, versturen tot "Afgeleverd", vastpinnen, Claude Code-sessie alleen lezen met "Verder in T3",
+instellingen. Gemeten: lijst 0,14 s, oude chat 0,08–0,10 s (lokaal). Van lijst naar verstuurd bericht:
+3 tikken (chat, typen, Stuur).
+
+## Fase 4: oude frontend uit beeld (deel 2)
+
+De gateway serveert alleen nog `commonplace/web/ui/`; oude routes (`#/board`, `#/bots` …) geven de chatlijst.
+Tests van oude pagina's die door de omschakeling breken (admin-UI, bundel, boot-guard, uitnodigings-UI, enkele
+kaart-UI) gaan in deze stap weg; 60 gemengde tests houden alleen hun API-deel. De oude bestanden zelf staan nog in
+de tree, worden niet meer geserveerd, en verdwijnen in aparte kleine pull requests (GitHub en de gate hebben
+grenzen aan de grootte van een diff). Geraakte tests van deze stap: 1.761 geslaagd.

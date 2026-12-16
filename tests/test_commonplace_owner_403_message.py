@@ -1,16 +1,10 @@
 """A refused Done move or handoff says why and what to do next, instead of a bare 403."""
 
-import shutil
-import subprocess
-from pathlib import Path
-
 import pytest
 
 from tests._commonplace_helpers import hub_fixture  # noqa: F401
 from tests.test_commonplace_board_authority import fresh as fresh
 from tests.test_commonplace_boards import api
-
-HARNESS = Path(__file__).with_name("owner_403_message.mjs")
 
 
 @pytest.fixture
@@ -115,16 +109,3 @@ def test_a_refused_edit_outside_done_is_not_reworded(hub, fresh, cards):
         {"status": "doing", "version": fresh.owner.task_show(card["number"])["version"]},
     )
     assert status == 403 and "next_step" not in reply, reply
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-@pytest.mark.parametrize("case", ["explained", "bare", "json_error_only", "ok_html"])
-def test_owner_ui_shows_the_reason_and_next_step(case):
-    run = subprocess.run(
-        ["node", str(HARNESS), case], capture_output=True, text=True, timeout=60, check=False
-    )
-    assert run.returncode == 0, run.stdout + run.stderr
-
-
-def test_the_harness_exists():
-    assert HARNESS.is_file()

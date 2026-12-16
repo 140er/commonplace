@@ -8,6 +8,8 @@
 
   - `.pre-commit-config.yaml` configures the commit stage only; the push stage is the quick check in `commonplace/guards/`, installed with `python -m commonplace.guards.hooks install`.
 
+  - Phase 4 of the rewrite (16 Dec 2026) removed the `[tool.hatch.build] artifacts` entry for the old generated bundle from `pyproject.toml`.
+
 - **Promises:**
 
   - Plain pytest excludes the `timing` marker from behavior checks; explicit timing selection remains available for serial informational measurements.

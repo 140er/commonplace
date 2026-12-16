@@ -1,8 +1,6 @@
 """Actor ancestry groups web cards without hiding agent work or owner asks."""
 
-import shutil
 import sqlite3
-import subprocess
 from contextlib import closing
 from pathlib import Path
 
@@ -568,14 +566,3 @@ def test_invalid_ancestry_is_refused_instead_of_looping(hub, env):  # noqa: F811
     )
     with pytest.raises(ParentError, match="cycle"):
         sub.task_add(title="Invalid ancestry", board="work")
-
-
-def test_child_progress_rendering():
-    node = shutil.which("node")
-    if not node:
-        pytest.skip("node is needed for the child-progress render check")
-    subprocess.run(
-        [node, str(Path(__file__).with_name("commonplace_board_actors_render.mjs"))],
-        check=True,
-        timeout=10,
-    )

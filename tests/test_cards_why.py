@@ -1,8 +1,5 @@
 """One actor-independent waiting reason, shared by views, claims and tags."""
 
-import json
-import subprocess
-
 import pytest
 
 from tests._commonplace_helpers import hub_fixture  # noqa: F401
@@ -74,14 +71,3 @@ def test_r18_claim_uses_shared_text(hub, kind):
     from commonplace.boards import why
 
     assert error["error"] == why.text(reason)
-
-
-def test_r21_waiting_tags():
-    run = subprocess.run(
-        ["node", "tests/board_why.mjs"], capture_output=True, text=True, check=True
-    )
-    tags = json.loads(run.stdout)["tags"]
-    assert (tags[0], tags[6]) == (
-        "Waiting for #7: Dependency",
-        "Waiting for a free slot: 1 of 1 agents busy",
-    )  # RED

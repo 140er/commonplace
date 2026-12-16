@@ -5,9 +5,7 @@ Historical rows are isolated fixtures, never a production repair mechanism.
 
 import json
 import sqlite3
-import subprocess
 from contextlib import closing
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -1026,17 +1024,6 @@ def test_owner_origin_only_cannot_reject_pending_proposal(hub, fresh):
         lambda: fresh.owner.task_approve(s.n, approve=False, reason="Origin has no reject"),
         reason="no: origin release requires affirmative approval",
     )
-
-
-@pytest.mark.parametrize("case", ["origin-fresh", "origin-pending", "configuration"])
-def test_origin_needs_action_dispatch(case):
-    result = subprocess.run(
-        ["node", str(Path(__file__).with_name("workbench_origin_release.mjs")), case],
-        capture_output=True,
-        text=True,
-        timeout=10,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_explicit_person_backlog_proposal_survives_origin_routing(hub, fresh):

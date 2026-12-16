@@ -1,9 +1,6 @@
 """Browser-free chat state and device seen-id contracts."""
 
-import subprocess
 from pathlib import Path
-
-import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = [
@@ -36,20 +33,6 @@ CASES = [
     "malformed_store",
     "pure",
 ]
-
-
-@pytest.mark.parametrize("case", CASES)
-def test_chatstate_contract(case):
-    module = ROOT / "commonplace/web/static/chatstate.js"
-    assert module.is_file(), "Chat state module missing"  # RED
-    result = subprocess.run(
-        ["node", str(Path(__file__).with_name("workbench_chatstate.mjs")), case],
-        capture_output=True,
-        text=True,
-        timeout=10,
-        check=False,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_g01_backend_attention_contract():

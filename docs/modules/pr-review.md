@@ -1,11 +1,13 @@
 ## pr-review
 
-- **Paths:** `commonplace/pr_review/`, `tests/test_pr_review.py`, `tests/test_pr_review_loop.py`, `tests/_pr_review_fakes.py`, `tests/test_card_reviews_ui.py`, `tests/test_card_reviews_browser.py`, `tests/test_pr_review_decision_binding.py`, `tests/test_card_review_decision_browser.py`, `tests/cardreviews.mjs`
+- **Paths:** `commonplace/pr_review/`, `tests/test_pr_review.py`, `tests/test_pr_review_loop.py`, `tests/_pr_review_fakes.py`, `tests/test_pr_review_decision_binding.py`
 - **Owns:**
 
   - Auto-addressed PR review comments, slice 1 (card #613, design in `docs/system/pr-review-loop.md`): comments of a pull request in the workspace file `pr_review.sqlite3` (`pr_review_prs`, `pr_review_comments`, `pr_review_events` append-only, `pr_review_boards`, `pr_review_people`), their six statuses (`new`, `working`, `addressed`, `answered`, `needs_you`, `skipped`) with fixed reasons and the words people read (`status.py`), the idempotent intake of a feeder's batches (`intake.py`, `store.py`), PR to card mapping and the fork and branch rules (`mapping.py`), the work trigger (`trigger.py`), the one question per PR (`needs_me.py`), `/api/pr-review` (`routes.py`) and the Coworker tools `pr_review_list` (read), `pr_review_take` and `pr_review_report` (writes) (`tools.py`). The hub never calls GitHub: a feeder outside the hub posts the comments.
 
   - Slice 2: the review-comment feeder (`feeder.py`, `commonplace pr-review poll`), which reads watched PRs on GitHub and posts them to the intake from outside the hub; the Coworker's role text (`guide.py`), the review section of a Coworker's start context (`context.py`, read by `runner.start_context`), the reply mode of a PR (`store.reply_mode`: replies are posted on a private repository, and on a public or unknown one only when the owner switched `post_replies` on for the board; otherwise they are shown on the card) and the store's close path (`store.close_all`, run before the control database closes).
+
+  - Phase 4 of the rewrite (16 Dec 2026): the review section of the old card page is no longer served (the app in `web/ui/` replaces the old pages); its view tests go with the old files in the removal pull requests.
 
 - **Promises:**
 

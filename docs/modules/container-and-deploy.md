@@ -5,6 +5,8 @@
 
   - Container images, compose files, example reverse-proxy and service units, and the nightly backup wrappers.
 
+  - Phase 4 of the rewrite (16 Dec 2026) dropped the `web-assets` node stage and the `static/build` copy from `deploy/commonplace/Dockerfile`, and the `static/build/` line from `.dockerignore`: the image has no build step for the web app.
+
 - **Promises:**
 
   - The deployment guide links the instance console audit-growth and authority contract.

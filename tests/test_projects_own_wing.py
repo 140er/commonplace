@@ -1,8 +1,6 @@
 """Project own-wing behaviour and guards (synthetic data only)."""
 
 import json
-import subprocess
-from pathlib import Path
 
 import pytest
 
@@ -146,29 +144,6 @@ def test_r10_view(h):
         "shared": True,
         "own_wing": "project_shared_board",
     }  # RED
-
-
-def test_r11_view_js():
-    path = Path(__file__).resolve().parents[1] / "commonplace/web/static/projects.js"
-    script = r"""
-import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
-const ui = await import('data:text/javascript;base64,' + Buffer.from(readFileSync(process.argv[1])).toString('base64'));
-const e = v => String(v ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-assert.equal(typeof ui.sharedWingHTML, 'function');
-const html = ui.sharedWingHTML({explanation:'<b>unsafe</b>', fix:{effect:ui.PROJECT_COPY.ownWingEffect}}, e);
-assert.ok(html.indexOf(ui.PROJECT_COPY.ownWing) < html.indexOf(ui.PROJECT_COPY.allowShared));
-assert.ok(html.includes(ui.PROJECT_COPY.ownWingEffect));
-assert.ok(!html.includes('<b>') && html.includes('&lt;b&gt;'));
-assert.ok(ui.memoryHTML({memory:{wing:'<b>',shared:false},can_configure:true},e).includes('&lt;b&gt;'));
-"""
-    result = subprocess.run(
-        ["node", "--input-type=module", "-e", script, str(path)],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == 0, result.stderr  # RED
 
 
 @pytest.mark.parametrize("body", [{"wing": "x"}, [], None, "x"])

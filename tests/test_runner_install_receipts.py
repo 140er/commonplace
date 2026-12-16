@@ -526,19 +526,6 @@ def test_disable_and_worker_rotation_invalidate_receipts(cached):
         s.local.sync_receipts()
 
 
-def test_needs_me_setup_reminder_uses_existing_settings_navigation():
-    import subprocess
-    from pathlib import Path
-
-    result = subprocess.run(
-        ["node", str(Path(__file__).with_name("runner_setup_needs.mjs"))],
-        capture_output=True,
-        text=True,
-        timeout=10,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-
-
 def test_transport_never_puts_credentials_in_argv_or_reflects_errors(monkeypatch):
     sentinel = "SyntheticReceiptCredentialSentinel"
     transport = installer.Transport("https://hub.example.test")

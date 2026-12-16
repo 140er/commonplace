@@ -1,7 +1,6 @@
 """Regression proof for the first chat implementation review."""
 
 import socket
-import subprocess
 import threading
 
 import pytest
@@ -9,13 +8,6 @@ import pytest
 from tests._chat_helpers import chat_environment, chat_hub_fixture  # noqa: F401
 from tests._console_helpers import optional, successful
 from tests.test_chat_model_wire import front_settings
-
-
-def test_route_ui():
-    result = subprocess.run(
-        ["node", "--test", "tests/commonplace_chat_fix1.mjs"], capture_output=True, text=True
-    )
-    assert result.returncode == 0, result.stdout + result.stderr  # RED
 
 
 def test_header_trickle():

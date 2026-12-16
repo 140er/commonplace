@@ -1,6 +1,6 @@
 # Live agents
 
-The **Live** page (`#/live`) shows every agent thread on your machines as it runs: status,
+The chat list of the app (`#/`) shows every agent thread on your machines as it runs: status,
 messages and tool calls stream in without a refresh, and you can type into any T3 thread.
 Agents see the same through MCP, and they all share one memory.
 
@@ -30,19 +30,27 @@ host keeps the full record, and verbatim transcripts reach memory through sync. 
 the thread's signal. It shows on the Live page, in `live_status`, and as an `agent.signal` event
 (label only) for webhooks.
 
-## Every chat, and talking to it (API)
+## Every chat, and talking to it
 
-A bridge (version 2) lists every thread of its host but sends messages only for threads touched in
-the last three days or running. Reading an older thread in the browser asks its bridge for the
-history (an outbox `fetch` row, never delivered as a message). For an idle or failed thread the host
-still lists, that copy leaves the mirror 14 days after it was last opened (the host keeps the full
-record and sends it again); a settled, archived or vanished thread keeps its history in the mirror. `GET /api/live/chats` pages through
-every thread (views `all`, `orchestrators`, `archived`; search over title, project, host, model and
-last line), with threads asking for the owner, pinned or running on top. A thread is an orchestrator
-when it started a subagent or its title says lead or orchestrator. Sending into a thread silent for 7
-days or more needs `confirm_stale`; a message for an offline host waits up to 24 hours and can be
-withdrawn (`POST /api/live/cancel`). With phone notifications on, a `NEEDS-JEFFREY:` or `DONE:` line
-sends a notification that names no content.
+The app opens on the chat list (`/app/`): every thread of every host, newest first, with the
+ones asking for you, pinned or running on top. **Orchestrators** lists threads that started a
+subagent or whose title says lead or orchestrator; **Archief** holds archived threads. The search
+field matches title, project, host, model and last line across all chats.
+
+A bridge (version 2) lists every thread but sends messages only for threads touched in the last
+three days or running. Opening an older chat asks its bridge for the history (a `fetch` row in
+the outbox; it is never delivered as a message). For an idle or failed thread the host still lists,
+that copy leaves the mirror 14 days after you last opened it (the host keeps the full record and sends
+it again); a settled, archived or vanished thread keeps its history in the mirror.
+
+A chat answers with its own model on its host; Commonplace never asks for one. Sending into a
+thread silent for 7 days or more asks once for confirmation (`confirm_stale`). A message for an
+offline host waits up to 24 hours and can be withdrawn while queued. A star pins a chat to the
+top. Claude Code sessions outside T3 are read-only and offer **Verder in T3** (the host's
+`COMMONPLACE_LIVE_T3_URL`, else the session id to copy).
+
+With phone notifications on (Settings), a `NEEDS-JEFFREY:` or `DONE:` line sends a notification
+that names no content and opens the chat.
 
 ## Set up a host
 

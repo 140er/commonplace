@@ -1,11 +1,8 @@
 """Review regressions for additive, bounded operational figures."""
 
 import json
-import shutil
 import sqlite3
-import subprocess
 import time
-from pathlib import Path
 
 import pytest
 
@@ -147,31 +144,6 @@ def test_denied_section_is_exactly_unknown_section(hub):
             == instance(hub, "unknown", auth)[:2]
             == (404, {"error": "not found"})
         )
-
-
-def test_ui_missing_feature_reports_asserted_text(hub):
-    from tests.test_commonplace_web import request
-
-    code, _, raw = request(hub, "/app/admin.js")
-    assert code == 200
-    source = raw.decode().replace(
-        "for (const key of ['deploy','health','backups','backup-online','backup-offline','index-stats'])",
-        "for (const key of ['deploy','health','backups','backup-online','backup-offline'])",
-    )
-    result = subprocess.run(
-        [
-            shutil.which("node"),
-            str(Path(__file__).with_name("admin_instance_ui.mjs")),
-            "index-stats",
-        ],
-        input=source,
-        capture_output=True,
-        text=True,
-        timeout=15,
-    )
-    assert result.returncode == 42, result.stderr[-1000:]
-    assert "AssertionError" in result.stderr
-    assert "Memory index request must exist" in result.stderr
 
 
 def test_page_deadline_nulls_current_and_remaining(hub, disk, monkeypatch):

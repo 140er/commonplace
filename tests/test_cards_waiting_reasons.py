@@ -1,7 +1,5 @@
 """Every waiting reason has one plain sentence from boards.why, shown by API and app alike."""
 
-import json
-import subprocess
 from types import SimpleNamespace
 
 from commonplace.boards import why
@@ -194,30 +192,3 @@ def test_orchestration_off_adds_no_waiting_fields(hub):
     a = w.card()
     assert "waiting" not in w.boards.task_show(a)
     assert "waiting_notes" not in board(w) and "waiting" not in board(w)
-
-
-def _ui():
-    run = subprocess.run(
-        ["node", "tests/board_why.mjs"], capture_output=True, text=True, check=True
-    )
-    return json.loads(run.stdout)
-
-
-def test_app_shows_the_server_sentence_for_every_reason():
-    ui = _ui()
-    assert len(ui["tags"]) == len(why.CODES)
-    assert ui["tags"][0] == "Waiting for #7: Dependency"
-    assert ui["tags"][5] == why.text({"code": "no_agent"})
-    assert ui["tags"][6] == "Waiting for a free slot: 1 of 1 agents busy"
-    assert ui["details"] == [True] * len(why.CODES)
-    assert ui["detailsPlain"] is False
-    assert ui["available"] is True and ui["availableWhenWaiting"] is False
-
-
-def test_app_board_strip_lists_notes_and_escapes_text():
-    ui = _ui()
-    assert "<b>" not in ui["escaped"] and "&lt;b&gt;x" in ui["escaped"]
-    assert ui["strip"].count("<li ") == 2 and 'data-why="no_agent"' in ui["strip"]
-    assert "Agent limit reached (1 of 1 working): 2 cards wait for a free slot." in ui["strip"]
-    assert ui["stripEmpty"] == ["", "", ""]
-    assert ui["inBoard"] is True and ui["noStripInBoard"] is False

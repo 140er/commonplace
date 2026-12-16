@@ -1,44 +1,10 @@
 """Create, show and clear a blocked-by link, plus the reads that must skip a blocked card."""
 
-import json
-import subprocess
-
 import pytest
 
 from tests._commonplace_helpers import hub_fixture  # noqa: F401
 from tests._split_helpers import blockers, invoke, take, world
 from tests.runner_harness import http
-
-
-def _ui():
-    run = subprocess.run(
-        ["node", "tests/blockers_ui.mjs"], capture_output=True, text=True, check=True
-    )
-    return json.loads(run.stdout)
-
-
-def test_app_parses_card_numbers_and_edits_the_list():
-    ui = _ui()
-    assert ui["parsed"] == [[12], [12], [12, 14, 15], None, None, None, None, None, None]
-    assert ui["add"] == [4, 5, 6] and ui["remove"] == [5]
-
-
-def test_app_shows_waiting_and_done_blockers_with_clear_and_add_controls():
-    ui = _ui()
-    assert ui["rows"] == [
-        {"number": 4, "title": "Schema <b>", "done": False},
-        {"number": 5, "title": "", "done": True},
-    ]
-    section = ui["section"]
-    assert "#4 Schema &lt;b&gt; · Waiting" in section and "#5 · Done" in section
-    assert section.count('data-action="unblock"') == 2 and 'data-form="blockers"' in section
-    assert "Blocks #12" in section
-    assert ui["empty"] is True
-
-
-def test_app_hides_blockers_when_orchestration_is_off_and_mounts_in_details():
-    ui = _ui()
-    assert ui["off"] == "" and ui["hiddenInDetails"] is False and ui["inDetails"] is True
 
 
 def test_app_flow_create_show_clear_over_rest(hub):
