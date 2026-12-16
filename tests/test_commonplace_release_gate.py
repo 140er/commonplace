@@ -13,7 +13,14 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 import pytest
 
-from scripts.commonplace_release import CHECKS, Journey, api, email_login, main
+from scripts.commonplace_release import (
+    CHECKS,
+    Journey,
+    ReleaseHost,
+    api,
+    email_login,
+    main,
+)
 from scripts.commonplace_release_support import (
     Blocked,
     Mailbox,
@@ -158,16 +165,16 @@ def test_runner_cannot_report_success_after_only_one_finished_check(tmp_path, mo
 
 
 @pytest.mark.parametrize("signup", [False, True])
-def test_email_login_waits_through_stale_app_until_signed_in_board(signup):
-    """A new account lands on its board; a returning login on whatever the shell restores."""
+def test_email_login_waits_through_stale_app_until_the_chat_list(signup):
+    """Signed in, new or returning, the first screen is the chat list."""
     email, origin = "signup-release@example.test", "http://127.0.0.1:1234"
     me = {"email": email, "user": "new-person", "actor": "user:new-person", "workspace": "new"}
-    states = [{".app"}]
+    states = [{"signin"}]
     seen = []
 
     async def confirm():
-        # Confirmation replaces the old app; the board arrives after the shell.
-        states[:] = [set(), {".shell"}, {".shell", "board"}]
+        # Confirmation replaces the sign-in page; the chat list arrives after the shell.
+        states[:] = [set(), {"shell"}, {"shell", "chats"}]
 
     async def send_mail():
         instance.mail.send(email, "link", origin + "/app/auth/email/verify?t=synthetic-link")
@@ -183,24 +190,20 @@ def test_email_login_waits_through_stale_app_until_signed_in_board(signup):
                     return
             raise TimeoutError("Signed-in DOM never matched the requested locator")
 
-    field = SimpleNamespace(
-        count=AsyncMock(return_value=1),
-        fill=AsyncMock(),
-        locator=lambda _: SimpleNamespace(
-            get_by_role=lambda _: SimpleNamespace(click=AsyncMock(side_effect=send_mail))
-        ),
-    )
+    field = SimpleNamespace(wait_for=AsyncMock(), fill=AsyncMock())
 
     def by_role(role, *, name, exact):
-        if (role, name) == ("textbox", "Email"):
-            return field
+        if (role, name) == ("button", "Stuur me een inloglink"):
+            return SimpleNamespace(click=AsyncMock(side_effect=send_mail))
         if (role, name) == ("button", "Sign in"):
             return SimpleNamespace(click=AsyncMock(side_effect=confirm))
-        if (role, name) == ("region", "Board"):
-            return DOMLocator("board")
-        if (role, name) == ("navigation", "Workspace"):
-            return DOMLocator(".shell")
+        if (role, name) == ("heading", "Chats"):
+            return DOMLocator("chats")
         raise AssertionError(f"Unexpected role: {role}, {name}")
+
+    def locate(selector):
+        assert selector == "form[data-email] input[name=email]"
+        return field
 
     responses = iter([202, 200, 303])
 
@@ -216,7 +219,7 @@ def test_email_login_waits_through_stale_app_until_signed_in_board(signup):
         wait_for_load_state=AsyncMock(),
         wait_for_url=AsyncMock(),
         get_by_role=by_role,
-        locator=DOMLocator,
+        locator=locate,
         expect_response=expect_response,
         context=SimpleNamespace(
             request=SimpleNamespace(
@@ -234,13 +237,37 @@ def test_email_login_waits_through_stale_app_until_signed_in_board(signup):
 
     async def login():
         identity = await email_login(page, instance, email, signup=signup)
-        landed = "board" if signup else ".shell"
-        assert landed in seen[-1], "Login returned before the signed-in page appeared"
+        assert "chats" in seen[-1], "Login returned before the chat list appeared"
         assert identity == me
 
     asyncio.run(journey.check("email_signup", login))
     assert report.results["email_signup"].status == "PASS", report.results["email_signup"].detail
-    assert seen == [set(), {".shell"}, {".shell", "board"}][: 3 if signup else 2]
+    assert seen == [set(), {"shell"}, {"shell", "chats"}]
+
+
+def test_journey_covers_the_chats_first_app_in_order():
+    assert CHECKS[:2] == ("email_signup", "chat_list_first")
+    live = ["host_pairing", "live_chats_visible", "live_send_reply", "old_chat_history"]
+    start = CHECKS.index("host_pairing")
+    assert list(CHECKS[start : start + 4]) == live
+    assert CHECKS[start + 4] == "read_only_session"
+    for gone in ("default_board", "create_space", "card_owner_decision", "rule_owner_acceptance"):
+        assert gone not in CHECKS
+    assert len(set(CHECKS)) == len(CHECKS)
+
+
+def test_release_host_fake_source_serves_what_the_journey_expects():
+    host = ReleaseHost()
+    threads, items = host.poll(0)
+    by_id = {t["id"]: t for t in threads}
+    assert by_id["sub"]["parent"] == "lead" and by_id["lead"]["title"] == "Release lead"
+    assert by_id["cc"]["source"] == "claude-code" and not by_id["cc"]["can_send"]
+    assert by_id["old"]["updated_at"] < by_id["recent"]["updated_at"]
+    assert {i["thread"] for i in items} == {"recent", "cc"}
+    host.reply("recent", "hi")
+    assert [i["text"] for i in host.poll(0)[1]] == ["hi"]
+    assert host.poll(0)[1] == []
+    assert host.fetch("old")[0]["thread"] == "old"
 
 
 @pytest.mark.parametrize("exception", [TimeoutError, RuntimeError, AssertionError, Blocked])
