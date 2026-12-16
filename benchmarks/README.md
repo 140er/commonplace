@@ -27,6 +27,21 @@ embeddings with unique record suffixes; ten embedded needles and ten zero-vector
 ID/path needles measure recall@5 within each scope. These search timings do not
 measure hook execution or startup injection.
 
+## Scoped search latency
+
+```bash
+uv run python benchmarks/scoped_search_bench.py
+uv run python benchmarks/scoped_search_bench.py --no-search   # fact lookups only, no model needed
+```
+
+Times a search the way callers pay for it: on a new connection each time. The
+local search opens the fact graph per call and the gateway searches a private
+copy of the readable facts per request, so compiling the fact lookup is part of
+every scoped search. Reports the fact half (local, unscoped and one wing;
+gateway, allow-listed) and `search_memories` end to end per backend on 20,000
+synthetic drawers. A lookup that raises is counted under `errors`, never timed
+as a success. The end-to-end part needs the cached MiniLM model.
+
 ## Benchmark 1: LongMemEval (500 questions)
 
 Tests retrieval across ~53 conversation sessions per question. The standard benchmark for AI memory.
