@@ -1,0 +1,406 @@
+/* Commonplace — direction B "Workbench". One stylesheet for every screen.
+   Contrast (WCAG 2.2 AA) measured on the tokens below; see README. */
+@font-face { font-family: "Geist Mono"; src: url("fonts/geist-mono-latin.woff2") format("woff2"); font-display: swap; }
+
+:root {
+  --bg: #F3F3EF;          /* rail, column wells */
+  --pane: #FAFAF8;        /* centre pane */
+  --surface: #FEFEFC;     /* cards, context panel */
+  --well: #EDEDE7;        /* column background */
+  --line: #DEDED6;        /* decorative dividers */
+  --line-strong: #7E7E76; /* control borders: 3.5:1 on the well, 4.1:1 on white */
+  --text: #17181C;        /* 17.7:1 */
+  --text-2: #4A4C55;      /* 8.5:1 */
+  --text-3: #62646C;      /* 5.0:1 on the darkest well */
+  --accent: #2E43C0;      /* 7.8:1, also the focus ring */
+  --accent-hover: #24369E;
+  --accent-weak: #ECEEFB;
+  --wait: #7A4300; --wait-bg: #FFF1D6; --wait-line: #D99A3D;
+  --block: #A3231A; --block-bg: #FCE9E7; --block-line: #D9675C;
+  --ok: #1B6136; --ok-bg: #E4F3E9;
+  --agent: #5A3EA8; --agent-bg: #EFEAFA;
+  --r: 6px;
+  --font: "Ubuntu Sans", "Inter", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { font: 14px/20px var(--font); color: var(--text); background: var(--bg); -webkit-font-smoothing: antialiased; }
+h1, h2, h3, h4, p { margin: 0; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: var(--accent); }
+.i { width: 16px; height: 16px; flex: none; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+:focus-visible, .is-focus { outline: 3px solid var(--focus, var(--accent)); outline-offset: 2px; }
+.skip { position: absolute; left: 8px; top: -60px; background: var(--accent); color: #FEFEFC; padding: 8px 12px; border-radius: var(--r); z-index: 99; }
+.skip:focus { top: 8px; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+kbd { font: 500 11px/16px var(--mono); color: var(--text-2); background: var(--surface); border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; min-width: 18px; display: inline-block; text-align: center; }
+.btn kbd { margin-left: 2px; }
+.btn.primary kbd { color: #FEFEFC; background: transparent; border-color: rgba(255,255,255,.7); }
+
+/* Buttons: 32px default, 24px minimum anywhere (WCAG 2.5.8). */
+.btn { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: var(--r); border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); font-weight: 500; white-space: nowrap; text-decoration: none; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #FEFEFC; }
+.btn.ghost { border-color: transparent; background: transparent; color: var(--text-2); }
+.btn.danger { color: var(--block); border-color: var(--block-line); }
+.btn.lg { min-height: 40px; padding: 0 16px; font-size: 15px; }
+.btn.sm { min-height: 28px; padding: 0 8px; font-size: 13px; }
+.iconbtn.bordered { border-color: var(--line-strong); background: var(--surface); }
+.iconbtn { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r); border: 1px solid transparent; background: transparent; color: var(--text-2); }
+
+/* ---------- Shell: rail | centre | context ---------- */
+.shell { display: grid; grid-template-columns: 236px minmax(0, 1fr) 396px; height: 100vh; }
+.shell.two { grid-template-columns: 236px minmax(0, 1fr); }
+.rail { display: flex; flex-direction: column; gap: 2px; padding: 12px 10px; border-right: 1px solid var(--line); background: var(--bg); overflow: auto; }
+.center { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--pane); overflow: hidden; }
+.context { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface); border-left: 1px solid var(--line); overflow: hidden; }
+
+.ws { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 6px; min-height: 36px; border: 0; background: none; border-radius: var(--r); text-align: left; font-weight: 600; }
+
+
+/* Legacy routes share the light palette while their layouts stay in place. */
+:root {
+  color-scheme: light;
+  --side: var(--bg);
+  --term: var(--pane);
+  --line-2: var(--line-strong);
+  --surface-2: var(--pane);
+  --surface-3: var(--well);
+  --ink: var(--text);
+  --strong: var(--text);
+  --muted: var(--text-2);
+  --quiet: var(--text-3);
+  --paper: var(--surface);
+  --accent-ink: var(--surface);
+  --rec: var(--block);
+  --person: var(--accent);
+  --flag: var(--wait);
+  --danger: var(--block);
+}
+[hidden] { display: none !important; }
+.only-narrow, .tablet-scrim, .chat-scrim { display: none; }
+.shell.two.chat-open { grid-template-columns: 236px minmax(0, 1fr) 396px; }
+
+/* Header key hints fold before the content needs to shrink. */
+@media (max-width: 1399px) {
+  .cmdk kbd, .bar .btn kbd, .bar .chat-toggle kbd { display: none; }
+  .bar .seg { order: 5; }
+  .shell.chat-open .card-top { flex-wrap: wrap; row-gap: 2px; }
+}
+@media (min-width: 1100px) and (max-width: 1279px) {
+  .shell.chat-open, .shell.two.chat-open { grid-template-columns: 188px minmax(0, 1fr) 304px; }
+}
+@media (min-width: 700px) and (max-width: 1099px) {
+  .shell, .shell.two { grid-template-columns: 220px minmax(0, 1fr); }
+  .context { display: none; }
+  .only-narrow { display: inline-flex; }
+  .shell.panel-open .context {
+    display: flex; position: fixed; top: 0; right: 0; bottom: 0;
+    width: min(396px, calc(100vw - 48px)); z-index: 31;
+    box-shadow: -16px 0 40px rgba(23,24,28,.18);
+  }
+  .shell.panel-open .tablet-scrim {
+    display: block; position: fixed; inset: 0; z-index: 30;
+    background: rgba(23,24,28,.42);
+  }
+}
+@media (min-width: 1024px) and (max-width: 1099px) {
+  /* README: 220 | board | 340 while the chat or its Details push the board. */
+  .shell.chat-open, .shell.two.chat-open, .shell.ctx-pushed { grid-template-columns: 220px minmax(0, 1fr) 340px; }
+  .bar:has(.ct-chip.off) [data-action="coordinator"] .wl {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap;
+  }
+  .shell.ctx-pushed .context { display: flex; }
+  .shell.chat-open .bar:has(.ct-chip.off) .wl {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap;
+  }
+}
+@media (max-width: 1023px) {
+  .shell.chat-open .chatpane, .shell.ctx-pushed .context {
+    display: flex; position: fixed; top: 0; right: 0; bottom: 0;
+    width: min(396px, calc(100vw - 48px)); z-index: 31;
+    box-shadow: -16px 0 40px rgba(23,24,28,.18);
+  }
+  .shell.chat-open .chat-scrim, .shell.ctx-pushed .chat-scrim {
+    display: block; position: fixed; inset: 0; z-index: 30;
+    background: rgba(23,24,28,.42);
+  }
+}
+@media (min-width: 700px) and (max-width: 1023px) {
+  .shell.two.chat-open { grid-template-columns: 220px minmax(0, 1fr); }
+}
+@media (max-width: 699px) {
+  body { overflow: auto; }
+  .shell, .shell.two { display: block; height: auto; }
+  .rail {
+    flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px;
+    border-right: 0; border-bottom: 1px solid var(--line); padding: 8px;
+  }
+  .center { overflow: visible; }
+  .context { border-left: 0; border-top: 1px solid var(--line); }
+  .shell.chat-open .chatpane, .shell.ctx-pushed .context {
+    left: 0; width: auto; height: 100vh; border: 0; box-shadow: none;
+  }
+  .shell.chat-open .chat-scrim { display: none; }
+  .shell:not(.chat-open):not(.ctx-pushed):not(.panel-open) .context .ctx-body { overflow: visible; }
+}
+.shell.chat-open #details-btn, .shell.ctx-pushed #details-btn { display: none; }
+
+/* ---------- Rail, phone bar and phone tabs (rail.js markup) ---------- */
+.ws { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 6px; min-height: 36px; border: 0; background: none; border-radius: var(--r); text-align: left; font-weight: 600; }
+.mark { width: 24px; height: 24px; border-radius: 6px; background: var(--text); color: #FEFEFC; display: grid; place-items: center; font-size: 13px; font-weight: 700; flex: none; }
+.ws .chev { margin-left: auto; color: var(--text-3); }
+.cmdk { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; margin: 8px 0 10px; padding: 0 8px; border-radius: var(--r); border: 1px solid var(--line-strong); background: var(--surface); color: var(--text-2); text-align: left; }
+.cmdk kbd { margin-left: auto; }
+.nav { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 8px; border-radius: var(--r); color: var(--text); text-decoration: none; font-weight: 500; }
+.nav .i { color: var(--text-2); }
+.nav[aria-current] { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font-weight: 600; }
+.nav[aria-current]::before { content: ""; width: 3px; height: 18px; border-radius: 2px; background: var(--accent); margin-left: -8px; margin-right: -5px; }
+.count { margin-left: auto; font: 600 12px/18px var(--font); min-width: 22px; text-align: center; padding: 0 6px; border-radius: 9px; }
+.count.need { background: var(--wait-bg); color: var(--wait); box-shadow: inset 0 0 0 1px var(--wait-line); }
+.count.quiet { color: var(--text-3); font-weight: 500; }
+.rail-h { display: flex; align-items: center; justify-content: space-between; margin: 14px 0 2px; padding-left: 8px; font-size: 12px; font-weight: 600; color: var(--text-3); letter-spacing: .02em; }
+.rail-h .iconbtn { width: 28px; height: 28px; }
+.proj { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 8px; border-radius: var(--r); color: var(--text); text-decoration: none; }
+.proj .sw { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.proj .pn { display: flex; flex-direction: column; min-width: 0; line-height: 16px; }
+.proj .pn b { font-weight: 600; }
+.proj .pn small { font-size: 12px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.proj[aria-current] { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.rail-foot { margin-top: auto; padding-top: 8px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; }
+.me { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 8px; font-weight: 500; }
+.m-top { display: flex; align-items: center; gap: 4px; min-height: 56px; padding: 6px 8px 6px 12px; border-bottom: 1px solid var(--line); background: var(--bg); }
+.m-top .projbtn { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 8px; border: 0; background: none; font-size: 17px; font-weight: 650; }
+.m-top .iconbtn { width: 44px; height: 44px; position: relative; }
+.m-top .iconbtn .i { width: 20px; height: 20px; }
+.m-top .spacer { flex: 1; }
+.m-tabs .badge { position: absolute; top: 4px; right: 2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--wait-bg); color: var(--wait); box-shadow: inset 0 0 0 1px var(--wait-line); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.m-tabs { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); background: var(--bg); padding-bottom: 14px; }
+.m-tabs a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 56px; font-size: 12px; font-weight: 600; color: var(--text-2); text-decoration: none; position: relative; }
+.m-tabs a .i { width: 22px; height: 22px; }
+.m-tabs a[aria-current] { color: var(--accent); }
+.m-tabs a[aria-current]::before { content: ""; position: absolute; top: 0; left: 28%; right: 28%; height: 3px; border-radius: 0 0 3px 3px; background: var(--accent); }
+.m-tabs .m-tabs .badge { top: 4px; right: calc(50% - 22px); }
+.m-tabs .badge.newb { background: var(--accent-weak); color: var(--accent); box-shadow: inset 0 0 0 1px #AEB8EC; right: calc(50% - 52px); }
+.rail .nav { border: 0; background: none; width: 100%; text-align: left; }
+.rail .nav[aria-current] { background: var(--surface); }
+.rail .nav kbd { margin-left: auto; }
+.rail .sw, .m-top .sw { background: var(--accent); width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.rail .pn b { overflow-wrap: anywhere; }
+.rail .me { cursor: pointer; }
+.rail .user-links { display: flex; flex-direction: column; padding: 8px; gap: 4px; }
+.rail .user-links a, .rail .user-links button { color: var(--text); background: none; border: 0; text-align: left; padding: 6px; min-height: 32px; }
+.rail .user-links a { display: flex; align-items: center; gap: 8px; }
+.m-top, .m-tabs { display: none; }
+@media (max-width: 699px) {
+  .shell > .rail { display: none; }
+  .m-top { display: flex; min-width: 0; }
+  .m-top .projbtn { min-width: 0; font-size: 17px; }
+  /* A long project name is cut with an ellipsis, never broken inside the word; the full name stays in the button's label. */
+  .m-top .projbtn .pn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .m-top :is(.m-menu, .iconbtn, .m-settings) { flex: none; }
+  .m-top .m-settings { min-height: 44px; }
+  .m-tabs { display: grid; padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+  .m-tabs a { min-width: 0; overflow-wrap: anywhere; }
+  .m-tabs .count { position: absolute; top: 4px; right: calc(50% - 22px); }
+}
+
+/* ---------- Phone: add card sheet (m4) and the bar over a card shown from chat (m11) ---------- */
+.m-frombar { display: none; }
+@media (max-width: 699px) {
+  .workbench-board form[data-board-add][aria-modal="true"] {
+    position: fixed; inset: 0; z-index: 40; margin: 0; padding: 16px; overflow: auto;
+    align-content: start; background: var(--surface);
+  }
+  .workbench-board form[data-board-add] input, .workbench-board form[data-board-add] select { min-height: 44px; }
+  .m-frombar {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    padding: 6px 8px 6px 14px; background: var(--accent-weak); border-bottom: 1px solid var(--line); font-size: 14px;
+  }
+  .m-frombar .btn { min-height: 44px; display: inline-flex; align-items: center; }
+}
+
+/* ---------- Header (all screens) ---------- */
+.shell .head h1#title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shell .head .right { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; align-items: center; }
+/* Tablet board titles get a full row before the header actions. */
+@media (min-width: 700px) and (max-width: 1023px) {
+  .shell[data-view="board"] .head { flex-wrap: wrap; }
+  .shell[data-view="board"] .head h1#title { flex-basis: 100%; }
+}
+@media (max-width: 699px) {
+  .shell .head .right kbd { display: none; }
+  /* The phone top bar already names the project (m1). */
+  .shell[data-view="board"] #title, .shell[data-view="chat"] #title {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
+}
+
+/* ---------- Project settings are a page from 700 px up (10), not a dimmed sheet ---------- */
+@media (min-width: 700px) and (max-width: 1099px) {
+  .shell.panel-open:has(#card-panel [data-project-settings]) .tablet-scrim { display: none; }
+  .shell.panel-open #card-panel:has(.workbench-project) { left: 220px; box-shadow: none; }
+}
+
+/* Memory: the header's one-line promise (09); its own line on a phone. */
+.shell .head .head-sub { font-size: 13px; color: var(--text-3); white-space: normal; }
+/* The short "Memory" title never yields its width to the promise (N5, 700-1099 px). */
+.shell[data-view="memory"] .head h1#title { flex: 0 0 auto; }
+@media (max-width: 699px) { .shell .head .head-sub { flex-basis: 100%; order: 5; } }
+
+/* ---------- Card panel: Runs (cardruns.js) ---------- */
+.card-runs:not([hidden]) { display: flex; flex-direction: column; gap: 8px; }
+.card-runs .run-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.card-runs .run-list > li { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r); }
+.card-runs .run-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; color: var(--text-2); font-size: 13px; }
+.card-runs .run-state { color: var(--text); font-weight: 600; }
+.card-runs [data-state="uncertain"] { border-color: var(--wait-line); background: var(--wait-bg); }
+.card-runs [data-state="failed"] .run-state { color: var(--block); }
+.card-runs .run-usage { font-variant-numeric: tabular-nums; }
+.card-runs .run-reason, .card-runs .run-thread, .card-runs .run-ended, .card-runs .run-usage, .card-runs .run-log, .card-runs .run-resolve p { font-size: 12.5px; line-height: 19px; color: var(--text-2); overflow-wrap: anywhere; }
+.card-runs .run-resolve { width: 100%; display: flex; flex-direction: column; gap: 6px; }
+.card-runs .run-resolve-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.card-runs .run-resolve input { flex: 1 1 140px; min-width: 0; }
+/* Card panel Previews: the same row look as Runs; actions wrap and grow to full width on a phone. */
+.card-previews:not([hidden]) { display: flex; flex-direction: column; gap: 8px; }
+.card-previews .run-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.card-previews .run-list > li { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r); }
+.card-previews .run-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; color: var(--text-2); font-size: 13px; }
+.card-previews .run-state { color: var(--text); font-weight: 600; }
+.card-previews [data-state="failed"] .run-state { color: var(--block); }
+.card-previews .run-reason { font-size: 12.5px; line-height: 19px; color: var(--text-2); overflow-wrap: anywhere; }
+.card-previews .preview-usage > summary { cursor: pointer; font-size: 12.5px; line-height: 19px; color: var(--text-2); }
+.card-previews .preview-usage > .run-reason { margin: 4px 0 0; }
+.card-previews .preview-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.card-previews .preview-confirm { width: 100%; display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.card-previews .run-start { width: 100%; display: flex; flex-direction: column; gap: 6px; }
+.card-previews .run-start-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.card-previews .run-start-field { display: flex; flex-direction: column; gap: 2px; flex: 1 1 180px; font-size: 12.5px; color: var(--text-2); }
+.card-previews .run-line, .card-previews .preview-name, .card-previews .run-note { overflow-wrap: anywhere; min-width: 0; }
+.card-previews .run-line { max-width: 100%; }
+.card-previews .run-note { font-size: 12.5px; color: var(--text-2); margin: 0; }
+.card-previews h3[data-preview-heading]:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; }
+section.card-previews summary { min-height: 24px; }
+section.card-previews [aria-invalid="true"] { outline: 2px solid var(--block); outline-offset: 1px; }
+/* Touch screens and narrow windows: every control at least 44 px, inputs large enough not to zoom. */
+/* "section." outweighs the Deck look's 36 px buttons, which load later. */
+@media (pointer: coarse), (max-width: 999px) {
+  section.card-previews .preview-acts .btn, section.card-previews .run-start .btn, section.card-previews .btn[data-preview-retry] { min-height: 44px; flex: 1 1 auto; justify-content: center; }
+  section.card-previews .preview-acts { width: 100%; }
+  section.card-previews summary { min-height: 44px; padding: 12px 0; box-sizing: border-box; }
+  section.card-previews .run-start-field input[type="number"] { min-height: 44px; font-size: 16px; }
+}
+/* Phones and touch screens: the small print is 14 px, not 12.5 px. */
+@media (pointer: coarse), (max-width: 699px) {
+  :root .workbench-details section.card-previews :is(h3, summary, .run-line, .run-state, .btn.sm, .run-empty, .run-reason, .run-start-field, .run-note, .run-start > p) { font-size: 14px; line-height: 21px; }
+}
+/* A phone card scrolls above its comment footer in both looks. Visible overflow in Classic
+   otherwise lets the footer cover the preview's confirmation and rule controls. */
+@media (max-width: 699px) {
+  .shell.panel-open .context .workbench-details:has([data-card-previews]) .ctx-body { overflow: auto; }
+  .shell.panel-open .context .workbench-details:has([data-card-previews]) .ctx-body > * { flex-shrink: 0; }
+  .shell.panel-open .context .workbench-details:has([data-card-previews]) :is(.ctx-head, .ctx-foot) { flex-shrink: 0; }
+}
+/* Review comments: the same shapes as Previews; the words wrap at any width. */
+.card-reviews:not([hidden]) { display: flex; flex-direction: column; gap: 8px; }
+.card-reviews .run-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.card-reviews .run-list > li { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r); min-width: 0; }
+.card-reviews .run-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; color: var(--text-2); font-size: 13px; max-width: 100%; overflow-wrap: anywhere; min-width: 0; }
+.card-reviews .run-state { color: var(--text); font-weight: 600; }
+.card-reviews [data-tone="bad"] .run-state { color: var(--block); }
+.card-reviews .run-reason, .card-reviews .run-note, .card-reviews .run-empty { font-size: 12.5px; line-height: 19px; color: var(--text-2); overflow-wrap: anywhere; margin: 0; }
+.card-reviews .review-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 20px; margin: 0; max-width: 100%; }
+.card-reviews .review-reply { border-left: 3px solid var(--line); padding-left: 8px; width: 100%; box-sizing: border-box; }
+.card-reviews .review-decision { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r); }
+.card-reviews .review-answer { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.card-reviews code { overflow-wrap: anywhere; white-space: normal; }
+.card-reviews h3[data-review-heading]:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; }
+/* "section.card-reviews[data-card-reviews]" outweighs the Deck look's 36 px buttons, which load later. */
+@media (pointer: coarse), (max-width: 999px) {
+  section.card-reviews[data-card-reviews] .btn { min-height: 44px; min-width: 44px; justify-content: center; white-space: normal; text-align: center; }
+  section.card-reviews[data-card-reviews] a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+  section.card-reviews[data-card-reviews] .review-answer .btn, section.card-reviews[data-card-reviews] [data-review-more], section.card-reviews[data-card-reviews] [data-review-retry] { width: 100%; }
+}
+@media (pointer: coarse), (max-width: 699px) {
+  section.card-reviews .run-reason, section.card-reviews .run-note, section.card-reviews .run-empty, section.card-reviews .run-line, section.card-reviews .review-text { font-size: 14px; line-height: 21px; }
+  section.card-reviews[data-card-reviews] :is(h3, .btn, .tag, code, time) { font-size: 14px; }
+  :root section.card-reviews[data-card-reviews] .sec-h h3[data-review-heading] { font-size: 14px; }
+}
+.card-runs .run-empty { font-size: 13px; color: var(--text-2); }
+.card-runs .run-note { font-size: 12.5px; color: var(--text-2); }
+.card-runs .run-note:empty { display: none; }
+.card-runs .run-start { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: var(--r); }
+.card-runs .run-start p, .card-runs .run-start-why { font-size: 12.5px; line-height: 19px; color: var(--text-2); margin: 0; }
+.card-runs .run-start-row { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
+.card-runs .run-start-field { display: flex; flex-direction: column; gap: 2px; flex: 1 1 120px; min-width: 0; font-size: 12px; color: var(--text-2); }
+.card-runs .run-start-field select { min-width: 0; }
+
+/* Card details: the Pocket of pinned facts. */
+.workbench-details .pocket { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.workbench-details .pocket li { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; }
+.workbench-details .pocket-text { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+
+/* File import stays within the Memory screen and the existing surface tokens. */
+.memory-import-entry { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 16px; }
+.memory-import { max-width: 680px; margin: 0 auto; padding: 24px; background: var(--surface); border-radius: var(--r); }
+.center:has(.memory-import) > .head { display: none; }
+.memory-import h1 { font-size: 24px; line-height: 1.25; margin: 0 0 24px; }
+.memory-import h1:focus { outline: none; }
+.memory-import p { line-height: 1.5; margin: 16px 0; }
+.memory-import form, .memory-import label { display: grid; gap: 12px; }
+.memory-import form { gap: 20px; }
+.memory-import select, .memory-import input { width: 100%; min-width: 0; min-height: 44px; }
+.memory-import input[type=file] { white-space: normal; }
+.memory-import-hint { color: var(--text-2); font-size: 14px; }
+.memory-import-summary { margin: 24px 0; }
+.memory-import-summary > div { display: grid; grid-template-columns: minmax(100px, 1fr) minmax(0, 2fr); gap: 16px; padding: 10px 0; }
+.memory-import-summary dt { color: var(--text-2); }
+.memory-import-summary dd { margin: 0; overflow-wrap: anywhere; }
+.memory-import-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+.memory-import-actions .btn { min-height: 44px; }
+.memory-import progress { width: 100%; accent-color: var(--text); }
+@media (max-width: 699px) {
+  :root[data-ui="deck"] .center:has(.memory-import) > #content { padding: 24px 16px; }
+  .memory-import { padding: 0; background: none; }
+  .memory-import-summary > div { grid-template-columns: 1fr; gap: 4px; }
+}
+
+/* The key hint is for a keyboard; a phone or any coarse pointer has no Enter or Esc to press. */
+@media (pointer: coarse), (max-width: 699px) {
+  .workbench-board form[data-board-add] .composer-keys { display: none; }
+}
+
+/* Classic phone: the tab bar stays at the foot of the screen, also on a short page and while a long one scrolls. */
+@media (max-width: 699px) {
+  :root:not([data-ui="deck"]) .shell:not([data-view="bots"]) .center { min-height: 100dvh; }
+  :root:not([data-ui="deck"]) .shell:not([data-view="bots"]) #phone-tabs { margin-top: auto; position: sticky; bottom: 0; z-index: 10; }
+}
+
+/* Project settings > Coordinator: the typed text that confirms a restore acknowledgement fills the row, also on a phone. */
+.orch-restore-text { width: 100%; box-sizing: border-box; }
+/* Project settings > Review comments: labels above controls, words that wrap, touch-size controls. */
+[data-project-reviews] { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+[data-project-reviews] form { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; min-width: 0; }
+[data-project-reviews] label { display: flex; flex-direction: column; gap: 4px; max-width: 100%; overflow-wrap: anywhere; }
+[data-project-reviews] label.set-check { flex-direction: row; align-items: flex-start; gap: 8px; }
+[data-project-reviews] .set-note { margin: 0; color: var(--text-2); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+[data-project-reviews] .set-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+[data-project-reviews] .set-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; overflow-wrap: anywhere; }
+[data-project-reviews] select, [data-project-reviews] input:not([type="checkbox"]) { max-width: 100%; }
+@media (pointer: coarse), (max-width: 999px) {
+  /* "section.set-sec[...] [...]" outweighs the Deck look's 36 px settings fields and buttons. */
+  section.set-sec[data-project-reviews-section] [data-project-reviews] :is(.btn, select, input:not([type="checkbox"])) { min-height: 44px; }
+  [data-project-reviews] input[type="checkbox"] { width: 24px; height: 24px; }
+  [data-project-reviews] label.set-check { min-height: 44px; align-items: center; }
+}
+@media (pointer: coarse), (max-width: 699px) {
+  section.set-sec[data-project-reviews-section] [data-project-reviews] :is(.set-note, label) { font-size: 14px; line-height: 21px; }
+  section.set-sec[data-project-reviews-section] [data-project-reviews] .btn { font-size: 14px; }
+  [data-project-reviews] input:not([type="checkbox"]), [data-project-reviews] select { font-size: 16px; }
+}

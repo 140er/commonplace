@@ -1,0 +1,183 @@
+/* Deck cards (deck-cards.js): the active item as a large card, finished items as header strips stacked behind it,
+   a summary card, and a small progress strip. Deck look only; tokens come from deck-system.css. */
+:root[data-ui="deck"] {
+  /* The phase colours: blue, violet, pink, gold, green, and red for an error. Each one reads at 6:1 or better on --s1. */
+  --dk-blue: #7fb2f0; --dk-violet: #b8a2f2; --dk-pink: #f092c4; --dk-gold: #e0b15a; --dk-teal: #5fcfd4; --dk-green: var(--ok); --dk-red: #f0968c;
+  --dk-mono: var(--mono);
+  --dk-spring: cubic-bezier(.34, 1.4, .64, 1); --dk-glide: cubic-bezier(.22, 1, .36, 1);
+  --dk-edge: rgba(255, 255, 255, .09);
+}
+:root[data-ui="deck"] :is(.dk-card, .dk-strip, .dk-field, .dk-progress, .deck-board-dot) { --dk-c: var(--ink3); }
+:root[data-ui="deck"] [data-phase="blue"] { --dk-c: var(--dk-blue); }
+:root[data-ui="deck"] [data-phase="violet"] { --dk-c: var(--dk-violet); }
+:root[data-ui="deck"] [data-phase="pink"] { --dk-c: var(--dk-pink); }
+:root[data-ui="deck"] [data-phase="teal"] { --dk-c: var(--dk-teal); }
+:root[data-ui="deck"] [data-phase="gold"] { --dk-c: var(--dk-gold); }
+:root[data-ui="deck"] [data-phase="green"] { --dk-c: var(--dk-green); }
+:root[data-ui="deck"] :is(.dk-card, .dk-strip, .dk-field)[data-state="fail"] { --dk-c: var(--dk-red); }
+
+/* The stack: strips sit behind the front card, each a little narrower and fainter, only the header peeking out. */
+:root[data-ui="deck"] .dk-stack { display: flex; flex-direction: column; min-width: 0; }
+:root[data-ui="deck"] .dk-layer { position: relative; height: 26px; min-width: 0; transition: opacity 320ms var(--dk-glide), margin 360ms var(--dk-spring), height 360ms var(--dk-spring); }
+/* Depth darkens a strip's surface and thins its border; its words keep full colour (4.5:1 or better on every depth). */
+:root[data-ui="deck"] .dk-layer[data-depth="1"] { z-index: 3; margin-inline: 10px; --dk-sink: 0%; }
+:root[data-ui="deck"] .dk-layer[data-depth="2"] { z-index: 2; margin-inline: 20px; --dk-sink: 40%; }
+:root[data-ui="deck"] .dk-layer[data-depth="3"] { z-index: 1; margin-inline: 30px; --dk-sink: 70%; }
+:root[data-ui="deck"] .dk-layer[data-fade] { height: 0; margin-inline: 40px; opacity: 0; overflow: hidden; pointer-events: none; }
+:root[data-ui="deck"] .dk-layer > .dk-strip { height: 38px; }
+:root[data-ui="deck"] .dk-front { position: relative; z-index: 5; min-width: 0; }
+
+:root[data-ui="deck"] :is(.dk-card, .dk-strip) { box-sizing: border-box; min-width: 0; border: 1px solid var(--dk-edge); border-radius: var(--radius-card); background: var(--s1-solid); color: var(--ink); }
+:root[data-ui="deck"] .dk-card { padding: 12px 14px 12px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 10px 28px -14px rgba(0, 0, 0, .7); }
+:root[data-ui="deck"] .dk-card[data-state="fail"] { border-color: color-mix(in srgb, var(--dk-red) 55%, transparent); background: color-mix(in srgb, var(--dk-red) 7%, var(--s1-solid)); }
+:root[data-ui="deck"] .dk-head { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; list-style: none; }
+:root[data-ui="deck"] details.dk-strip > summary { list-style: none; }
+:root[data-ui="deck"] details.dk-strip > summary::-webkit-details-marker { display: none; }
+:root[data-ui="deck"] .dk-head h4 { margin: 0; flex: 0 1 auto; min-width: 0; font: 600 13.5px/1.3 var(--font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-ui="deck"] .dk-time { flex: none; margin-left: auto; font: 12.5px/1.3 var(--dk-mono); font-variant-numeric: tabular-nums; color: var(--ink2); }
+:root[data-ui="deck"] .dk-card[data-state="fail"] .dk-time, :root[data-ui="deck"] .dk-card[data-state="fail"] h4 { color: var(--dk-red); }
+:root[data-ui="deck"] .dk-mark { width: 16px; height: 16px; flex: none; color: var(--ink3); }
+:root[data-ui="deck"] .dk-card .dk-mark[data-state="running"] { color: var(--dk-c); }
+:root[data-ui="deck"] .dk-card .dk-mark[data-state="pass"] { color: var(--ok); }
+:root[data-ui="deck"] .dk-mark[data-state="fail"] { color: var(--dk-red); }
+/* One motion per card: the field sweeps, so the running mark is a still dot. */
+
+/* The progress field: a dark ground of dots; the canvas draws them in the phase colour. */
+:root[data-ui="deck"] .dk-field { position: relative; height: 46px; overflow: hidden; border: 1px solid var(--dk-edge); border-radius: 7px; background: var(--rail); }
+:root[data-ui="deck"] .dk-field canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+:root[data-ui="deck"] .dk-field-slim { height: 8px; border: 0; border-radius: 4px; background: transparent; }
+:root[data-ui="deck"] .dk-progress { margin-top: 6px; max-width: 160px; }
+
+/* One log line: monospace, a muted timestamp, the words. A failure keeps its whole reason. */
+:root[data-ui="deck"] .dk-log { margin: 0; font: 12px/1.5 var(--dk-mono); color: var(--ink2); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+:root[data-ui="deck"] .dk-log time { color: var(--ink3); margin-right: 6px; }
+:root[data-ui="deck"] .dk-card[data-state="fail"] .dk-log { color: var(--dk-red); display: block; }
+
+/* A finished item: the header alone, calm. */
+:root[data-ui="deck"] .dk-strip { padding: 0 12px; display: flex; flex-direction: column; justify-content: flex-start; background: color-mix(in srgb, var(--ground) var(--dk-sink, 0%), color-mix(in srgb, var(--s1-solid) 94%, #fff)); border-color: color-mix(in srgb, var(--dk-edge) calc(100% - var(--dk-sink, 0%) * .6), transparent); transition: transform 360ms var(--dk-spring), border-color 200ms; }
+:root[data-ui="deck"] .dk-strip .dk-head { min-height: 26px; }
+:root[data-ui="deck"] :is(.dk-layer, .dk-earlier-list) .dk-note { display: none; }
+:root[data-ui="deck"] .dk-note.dk-figures { margin-bottom: 6px; font-family: var(--dk-mono); }
+:root[data-ui="deck"] .dk-note code { font: 12px/1.4 var(--dk-mono); background: none; padding: 0; color: var(--ink2); }
+:root[data-ui="deck"] .dk-note { margin: -2px 0 6px 24px; font-size: 12px; line-height: 1.4; color: var(--ink2); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+:root[data-ui="deck"] .dk-detail { flex: 1 1 0; min-width: 0; margin-left: 10px; font-size: 12px; color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-ui="deck"] .dk-detail + :is(.dk-wait, .dk-range) { margin-left: 12px; }
+:root[data-ui="deck"] .pl-pr[data-state="failed"] > summary .pl-pill { color: var(--dk-red); background: color-mix(in srgb, var(--dk-red) 14%, var(--s2)); }
+:root[data-ui="deck"] :is(.dk-wait, .dk-range) { flex: none; margin-left: auto; font: 11.5px/1.3 var(--dk-mono); font-variant-numeric: tabular-nums; color: var(--ink2); }
+:root[data-ui="deck"] .dk-wait + .dk-range { margin-left: 8px; }
+:root[data-ui="deck"] :is(.dk-wait, .dk-range) + .dk-time { margin-left: 12px; }
+/* The strips keep the colour of their phase on the mark (a failed one stays red); the words stay neutral and readable. */
+:root[data-ui="deck"] .dk-strip[data-phase] .dk-mark { color: var(--dk-c); }
+:root[data-ui="deck"] .dk-steps small { font-size: 11.5px; color: var(--ink2); }
+/* A strip that opens shows a chevron, like "All steps and waits". */
+:root[data-ui="deck"] details.dk-strip > summary .dk-head::after { content: ''; flex: none; width: 6px; height: 6px; margin: 0 2px 2px 4px; border-right: 1.5px solid var(--ink2); border-bottom: 1.5px solid var(--ink2); transform: rotate(45deg); transition: transform 300ms var(--dk-spring); }
+:root[data-ui="deck"] details.dk-strip[open] > summary .dk-head::after { transform: rotate(-135deg); margin-bottom: -2px; }
+:root[data-ui="deck"] .dk-strip[data-state="fail"] .dk-note { color: var(--dk-red); }
+:root[data-ui="deck"] .dk-so-far { font: 12px var(--font); color: var(--ink2); }
+:root[data-ui="deck"] .dk-link { flex: none; font-size: 12px; }
+:root[data-ui="deck"] .dk-link a { color: var(--primary-ink); text-underline-offset: 3px; }
+/* A start that waits wears its phase colour on the mark and the title; an unclear one has no phase and stays neutral. */
+:root[data-ui="deck"] .dk-card:is([data-state="queued"], [data-state="leased"], [data-state="starting"])[data-phase] :is(.dk-mark, h4) { color: var(--dk-c); }
+:root[data-ui="deck"] .dk-next { color: var(--ink2); }
+:root[data-ui="deck"] .dk-meta { margin: 0; font-size: 12px; color: var(--ink2); }
+:root[data-ui="deck"] .dk-meta a { color: var(--primary-ink); text-underline-offset: 3px; }
+:root[data-ui="deck"] .dk-card[data-state="fail"] .dk-meta { color: var(--ink2); }
+:root[data-ui="deck"] .dk-strip .dk-head h4 { font-weight: 500; font-size: 13px; color: var(--ink2); }
+:root[data-ui="deck"] .dk-strip .dk-time { color: var(--ink2); font-size: 12px; }
+:root[data-ui="deck"] details.dk-strip > summary { cursor: pointer; min-height: 32px; border-radius: 6px; display: block; }
+:root[data-ui="deck"] details.dk-strip > summary:focus-visible { outline: 2px solid var(--focus, var(--primary)); outline-offset: 2px; }
+:root[data-ui="deck"] details.dk-strip:hover { border-color: var(--line3); }
+:root[data-ui="deck"] .dk-strip-body { padding: 4px 0 12px 24px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; animation: dk-open 340ms var(--dk-glide); }
+@keyframes dk-open { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+
+/* The summary: every step with its duration. */
+:root[data-ui="deck"] .dk-steps { list-style: none; margin: 0; padding: 0; column-count: 2; column-gap: 32px; }
+:root[data-ui="deck"] .dk-steps li { break-inside: avoid; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--dk-edge); font-size: 13px; color: var(--ink2); min-width: 0; }
+:root[data-ui="deck"] .dk-steps li > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-ui="deck"] .dk-steps li b { flex: none; font: 500 12px/1.4 var(--dk-mono); font-variant-numeric: tabular-nums; color: var(--ink); }
+:root[data-ui="deck"] .dk-steps li[data-state="fail"] { color: var(--dk-red); }
+:root[data-ui="deck"] .dk-steps a { color: inherit; text-underline-offset: 3px; }
+/* The total is the headline of the summary: larger and brighter than the steps below it. */
+:root[data-ui="deck"] .dk-summary .dk-head h4 { font-size: 15px; }
+:root[data-ui="deck"] .dk-summary .dk-time { font-size: 15px; font-weight: 600; color: var(--ink); }
+:root[data-ui="deck"] .dk-summary .dk-mark { color: var(--ok); }
+
+/* The Pipeline: the deck leads, the old step blocks wait under "All steps and waits". */
+:root[data-ui="deck"] .pl-deck { padding: 6px 18px 14px; min-width: 0; }
+:root[data-ui="deck"] .pl-all { border-top: 1px solid var(--line); }
+:root[data-ui="deck"] .pl-all > summary { list-style: none; display: flex; align-items: center; min-height: 40px; padding: 0 18px; color: var(--ink2); font-size: 12.5px; cursor: pointer; }
+:root[data-ui="deck"] .pl-all > summary::-webkit-details-marker { display: none; }
+:root[data-ui="deck"] .pl-all > summary::before { content: ''; width: 6px; height: 6px; margin-right: 10px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform 300ms var(--dk-spring); }
+:root[data-ui="deck"] .pl-all[open] > summary::before { transform: rotate(45deg); }
+:root[data-ui="deck"] .pl-all > summary:focus-visible { outline: 2px solid var(--focus, var(--primary)); outline-offset: -2px; border-radius: var(--radius-card); }
+:root[data-ui="deck"] .pl-all > .pl-flow { margin-top: 0; }
+
+/* A card's Runs: finished runs are strips behind the running one; older runs fold away. */
+:root[data-ui="deck"] .card-runs .dk-runs { gap: 0; }
+:root[data-ui="deck"] .card-runs .dk-runs > li { display: block; position: relative; padding: 0; border: 0; background: none; }
+/* The finished runs tuck behind the card above them, each a little darker, the nearest on top; an opened one comes to the front. */
+:root[data-ui="deck"] .card-runs .dk-runs > li:has(> .dk-card) { z-index: 5; }
+:root[data-ui="deck"] .card-runs .dk-runs > li[data-depth] { margin-top: -6px; }
+:root[data-ui="deck"] .card-runs .dk-runs > li[data-depth]:first-child { margin-top: 0; }
+:root[data-ui="deck"] .card-runs .dk-runs > li[data-depth] > .dk-strip { padding-top: 6px; }
+:root[data-ui="deck"] .card-runs .dk-runs > li[data-depth="1"] { z-index: 4; --dk-sink: 0%; }
+:root[data-ui="deck"] .card-runs .dk-runs > li[data-depth="2"] { z-index: 3; --dk-sink: 35%; }
+:root[data-ui="deck"] .card-runs .dk-runs > li[data-depth="3"] { z-index: 2; --dk-sink: 60%; }
+:root[data-ui="deck"] .card-runs .dk-runs > li:has(> details[open]) { z-index: 6; }
+:root[data-ui="deck"] .card-runs .dk-card .btn { align-self: flex-start; }
+:root[data-ui="deck"] .card-runs .dk-card :is(.run-line, .run-reason, .run-thread, .run-ended, .run-usage, .run-resolve p) { margin: 0; }
+:root[data-ui="deck"] .card-runs .dk-strip-body :is(.run-line, .run-reason, .run-thread, .run-ended, .run-usage, .run-log) { margin: 0; }
+:root[data-ui="deck"] .card-runs :is(.run-usage, .run-ended) { font-family: var(--dk-mono); font-size: 12px; }
+:root[data-ui="deck"] .card-runs .run-thread-id { font: 12px/1.4 var(--dk-mono); color: var(--ink2); background: none; padding: 0; }
+:root[data-ui="deck"] .card-runs .dk-fold { margin-top: 2px; }
+:root[data-ui="deck"] .card-runs .dk-fold > summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; color: var(--ink3); font-size: 12.5px; }
+:root[data-ui="deck"] .card-runs .dk-fold > .run-list { margin-top: 4px; }
+
+/* The board: the state word in its phase colour and, while work runs, a slim progress strip. */
+:root[data-ui="deck"] .deck-card-state .deck-board-dot[data-phase] { background: var(--dk-c); }
+:root[data-ui="deck"] .deck-board .card[data-phase] .card-meta [data-card-state] { color: var(--dk-c); }
+:root[data-ui="deck"] .deck-board .card .dk-progress { max-width: none; margin-top: 0; }
+:root[data-ui="deck"] .deck-card-state + .dk-progress { margin-bottom: 4px; }
+
+@media (max-width: 699px) {
+  /* A phone lines the strip durations up on the right. */
+  :root[data-ui="deck"] .dk-strip .dk-head .dk-time { margin-left: auto; }
+  /* On a phone the wait moves from the strip header to its one-line note, so the step name keeps the width. */
+  :root[data-ui="deck"] :is(.dk-layer, .dk-earlier-list) .dk-wait { display: none; }
+  :root[data-ui="deck"] :is(.dk-layer, .dk-earlier-list) .dk-note { display: block; margin-bottom: 0; }
+  :root[data-ui="deck"] .dk-layer:has(.dk-note) { height: 44px; }
+  :root[data-ui="deck"] .dk-layer:has(.dk-note) > .dk-strip { height: 50px; }
+  :root[data-ui="deck"] .dk-steps { column-count: 1; }
+  :root[data-ui="deck"] :is(.dk-range, .dk-detail) { display: none; }
+  /* The action bar sits under the scrolling drawer: leave its height below the last card so nothing ends up behind it. */
+  :root[data-ui="deck"] .deck-card-drawer .ctx-body { padding-bottom: 108px; }
+  :root[data-ui="deck"] .pl-deck { padding: 4px 14px 12px; }
+  :root[data-ui="deck"] .pl-all > summary { min-height: 44px; padding-inline: 14px; }
+  :root[data-ui="deck"] .dk-layer[data-depth="1"] { margin-inline: 8px; }
+  :root[data-ui="deck"] .dk-layer[data-depth="2"] { margin-inline: 16px; }
+  :root[data-ui="deck"] .dk-layer[data-depth="3"] { margin-inline: 24px; }
+  :root[data-ui="deck"] .dk-card { padding: 12px; }
+  :root[data-ui="deck"] .dk-log { font-size: 12.5px; }
+  :root[data-ui="deck"] details.dk-strip > summary, :root[data-ui="deck"] .card-runs .dk-fold > summary, :root[data-ui="deck"] .dk-earlier > summary { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-ui="deck"] :is(.dk-layer, .dk-strip) { transition: none; }
+  :root[data-ui="deck"] .pl-all > summary::before, :root[data-ui="deck"] details.dk-strip > summary .dk-head::after { transition: none; }
+  :root[data-ui="deck"] .dk-strip-body { animation: none; }
+}
+
+/* "N earlier steps" opens in place: the older steps as plain strips above the stack. */
+:root[data-ui="deck"] .dk-earlier > summary { list-style: none; display: flex; align-items: center; min-height: 28px; padding: 0 0 4px 4px; color: var(--ink2); font: 12px/1.4 var(--font); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+:root[data-ui="deck"] .dk-earlier > summary::-webkit-details-marker { display: none; }
+:root[data-ui="deck"] .dk-earlier > summary:focus-visible { outline: 2px solid var(--focus, var(--primary)); outline-offset: 2px; border-radius: 4px; }
+:root[data-ui="deck"] .dk-earlier-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+:root[data-ui="deck"] .dk-earlier[data-opening] .dk-earlier-list { animation: dk-open 340ms var(--dk-glide); }
+:root[data-ui="deck"] .dk-earlier-list .dk-strip { height: auto; min-height: 32px; padding-top: 3px; padding-bottom: 3px; }
+
+/* A strip's duration is the number to read: full ink, a little heavier than the muted words around it. */
+:root[data-ui="deck"] .dk-strip .dk-time { color: var(--ink); font-weight: 500; }
+/* Only a real failure reason is red; the quiet and the phone lines and the thread keep the muted colour. */
+:root[data-ui="deck"] .dk-strip[data-state="fail"] :is(.dk-note.dk-quiet, .dk-note.dk-figures, .dk-note.dk-thread) { color: var(--ink2); }
+:root[data-ui="deck"] .dk-note a { color: var(--primary-ink); text-underline-offset: 3px; }
+:root[data-ui="deck"] .card-runs .run-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
+:root[data-ui="deck"] .run-sep { color: var(--ink3); }
