@@ -34,8 +34,9 @@ the thread's signal. It shows on the Live page, in `live_status`, and as an `age
 
 A bridge (version 2) lists every thread of its host but sends messages only for threads touched in
 the last three days or running. Reading an older thread in the browser asks its bridge for the
-history (an outbox `fetch` row, never delivered as a message); that history leaves the mirror 14 days
-after it was last opened, while the host keeps the full record. `GET /api/live/chats` pages through
+history (an outbox `fetch` row, never delivered as a message). For an idle or failed thread the host
+still lists, that copy leaves the mirror 14 days after it was last opened (the host keeps the full
+record and sends it again); a settled, archived or vanished thread keeps its history in the mirror. `GET /api/live/chats` pages through
 every thread (views `all`, `orchestrators`, `archived`; search over title, project, host, model and
 last line), with threads asking for the owner, pinned or running on top. A thread is an orchestrator
 when it started a subagent or its title says lead or orchestrator. Sending into a thread silent for 7

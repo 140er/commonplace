@@ -15,7 +15,7 @@
 
 - **Promises:**
 
-  - Every thread of a host is listed (bridge version 2 sends every thread row; only messages are limited to threads touched in three days, running, or asked for). A thread is an orchestrator when it started a subagent (T3 lineage) or its title says lead or orchestrator; pinned in T3 or in Commonplace keeps it on top. Sending into a thread silent for 7 days needs `confirm_stale` (409 `stale` otherwise), from the browser and from `live_send`. An old thread's history leaves the mirror 14 days after it was last opened; its row and last line stay. A bridge older than version 2 never receives a `fetch` row.
+  - Every thread of a host is listed (bridge version 2 sends every thread row; only messages are limited to threads touched in three days, running, or asked for). A thread is an orchestrator when it started a subagent (T3 lineage) or its title says lead or orchestrator; pinned in T3 or in Commonplace keeps it on top. Sending into a thread silent for 7 days needs `confirm_stale` (409 `stale` otherwise), from the browser and from `live_send`. The history of an idle or failed T3 thread the host still lists leaves the mirror 14 days after it was last opened (its row and last line stay, and opening it fetches the history again); settled, archived and vanished threads and Claude Code sessions keep theirs, since the mirror may hold the only copy. A thread with no readable time is not treated as silent. A bridge older than version 2 never receives a `fetch` row.
 
   - Every change takes the next rev from one counter, so a reader holding `after=<rev>` misses nothing; an unchanged republish changes no rev.
 

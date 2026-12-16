@@ -301,9 +301,13 @@ def _owner_write(gateway, h):
         send_json(h, 403, {"error": "This connection cannot change live agents"})
         return None, None
     try:
-        return principal, read_json(h)
+        data = read_json(h)
     except ValueError:
         return None, None
+    if not isinstance(data, dict):
+        send_json(h, 400, {"error": "body must be a JSON object"})
+        return None, None
+    return principal, data
 
 
 def _cancel_route(gateway, h):

@@ -586,9 +586,11 @@ class LiveStore:
         return self.thread(tid)
 
     def expire(self, now: float | None = None) -> int:
-        """Drop the history of old T3 threads nobody opened for a while. Only the mirror:
-        the host keeps the full record, and opening the thread fetches it again. Claude Code
-        sessions are kept: their bridge cannot send an old transcript again."""
+        """Drop the mirrored history of old T3 threads nobody opened for a while, but only
+        threads their host still lists as idle or failed: it keeps their full record, and
+        opening the thread fetches it again. Everything else keeps its history: a settled,
+        archived or vanished thread (the bridge reports one the host no longer lists as
+        settled) may have no other copy, and a Claude Code transcript cannot be sent again."""
         now = time.time() if now is None else now
         cutoff = now - KEEP_OPENED_S
         with self._lock:
@@ -597,7 +599,7 @@ class LiveStore:
                 return 0
             return conn.execute(
                 "DELETE FROM live_items WHERE thread_id IN (SELECT id FROM live_threads "
-                "WHERE source='t3' AND status NOT IN ('running','waiting') AND updated_at<? AND opened_at<?)",
+                "WHERE source='t3' AND status IN ('idle','error') AND updated_at<? AND opened_at<?)",
                 (_iso(cutoff), cutoff),
             ).rowcount
 
@@ -717,7 +719,8 @@ class LiveStore:
         thread = self.thread(tid)
         if not thread["can_send"]:
             raise Invalid("this thread does not accept messages")
-        silent = now - _epoch(thread["updated_at"])
+        updated = _epoch(thread["updated_at"])
+        silent = now - updated if updated else 0.0  # no readable time: not known to be stale
         if silent >= STALE_S and not confirm_stale:
             raise Stale(f"this thread has been silent for {int(silent // 86400)} days; confirm")
         with self._lock:

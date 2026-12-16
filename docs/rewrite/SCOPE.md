@@ -1,6 +1,6 @@
 # Rewrite Commonplace: scope
 
-Status: besloten, 16 dec 2026 (keuzes van de eigenaar 17:11-17:13 CET). Nog geen code.
+Status: besloten, 16 dec 2026 (keuzes van de eigenaar 17:11-17:13 CET). Gebouwd in drie delen; bewijs per fase in [EVIDENCE.md](EVIDENCE.md).
 
 ## Waarom
 

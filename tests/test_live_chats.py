@@ -342,3 +342,40 @@ def test_a_slow_thread_list_is_read_less_often(monkeypatch, tmp_path):
     assert len([r for r in reads if "shell" in r]) == 1
     source.poll(now + 25)
     assert len([r for r in reads if "shell" in r]) == 2
+
+
+def test_history_the_host_cannot_send_again_never_leaves_the_mirror(live):
+    """Only idle or failed threads the host still lists lose their copy; a settled, archived
+    or vanished thread (reported as settled) keeps it, since it may be the only one left."""
+    h = live
+    old = 30 * 86400
+    threads = [
+        row("idle", age_s=old),
+        row("failed", age_s=old, status="error"),
+        row("settled", age_s=old, status="settled"),
+        row("archived", age_s=old, status="settled", archived=True),
+    ]
+    publish(h, threads)  # the first publish also runs the hourly expiry
+    item = {"ordinal": 1, "kind": "assistant", "text": "hello", "state": "completed"}
+    names = ("idle", "failed", "settled", "archived")
+    publish(h, threads, [{**item, "thread": t, "id": "m1"} for t in names])
+    store = store_of(h)
+    assert store.expire() == 2
+    kept = {t: store.thread(f"mac/{t}")["items_kept"] for t in names}
+    assert kept == {"idle": 0, "failed": 0, "settled": 1, "archived": 1}
+
+
+def test_a_thread_without_a_readable_time_is_not_stale(live):
+    h = live
+    publish(h, [row("blank", updated_at=""), row("garbled", updated_at="yesterday-ish")])
+    for tid in ("blank", "garbled"):
+        status, body, _ = h.post(h.owner, "/api/live/send", {"thread": f"mac/{tid}", "text": "hi"})
+        assert status == 201, body
+
+
+def test_pin_and_cancel_refuse_a_body_that_is_not_an_object(live):
+    h = live
+    publish(h, [row("t1")])
+    for path in ("/api/live/pin", "/api/live/cancel"):
+        status, body, _ = h.post(h.owner, path, ["mac/t1"])
+        assert status == 400, (path, body)
