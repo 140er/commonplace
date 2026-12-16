@@ -84,6 +84,12 @@ const host = (name) => state.hosts.find((h) => h.host === name);
 const hostLabel = (name) => host(name)?.label || name;
 const chatHref = (id) => `#/chat/${encodeURIComponent(id)}`;
 
+// The stream and a request's answer race: keep whichever version of a row is newer.
+function keepNewer(map, row) {
+  const known = map.get(row.id);
+  if (!known || (known.rev ?? 0) <= (row.rev ?? 0)) map.set(row.id, row);
+}
+
 function badges(t) {
   const out = [];
   if (t.signal === "NEEDS-JEFFREY") out.push('<span class="badge ask">Vraagt je iets</span>');
@@ -308,7 +314,7 @@ async function send(form, confirmed = false) {
       method: "POST",
       body: { thread: c.thread.id, text, confirm_stale: confirmed },
     });
-    c.outbox.set(message.id, message);
+    keepNewer(c.outbox, message);
     box.value = "";
     sessionStorage.removeItem(`draft:${c.thread.id}`);
     paint({ bottom: true });
@@ -453,12 +459,12 @@ function applyChanges(changes) {
       changed = true;
     }
     for (const i of changes.items) if (i.thread === c.thread.id) {
-      c.items.set(i.id, i);
+      keepNewer(c.items, i);
       changed = true;
     }
     for (const m of changes.outbox) if (m.thread === c.thread.id) {
       if (m.kind === "fetch") c.fetch = m.state === "delivered" ? (c.items.size ? null : c.fetch) : m;
-      else c.outbox.set(m.id, m);
+      else keepNewer(c.outbox, m);
       changed = true;
     }
     if (changed) paint({ bottom: stick });
@@ -578,7 +584,7 @@ root.addEventListener("click", async (event) => {
       paint();
     } else if (el.dataset.cancel) {
       const { message } = await api("/api/live/cancel", { method: "POST", body: { id: Number(el.dataset.cancel) } });
-      state.chat.outbox.set(message.id, message);
+      keepNewer(state.chat.outbox, message);
       paint();
     } else if (el.hasAttribute("data-t3")) {
       const t = state.chat.thread;
