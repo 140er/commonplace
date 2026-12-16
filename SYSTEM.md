@@ -13,6 +13,10 @@ entry was written.
 
 ## Decisions
 
+### Commonplace rewrite
+
+See [`docs/system/commonplace-rewrite.md`](docs/system/commonplace-rewrite.md) for the chats-first rewrite: new frontend on the existing backend, no model choice.
+
 ### Live agents
 
 See [`docs/system/live-agents.md`](docs/system/live-agents.md) for the live mirror, its rev cursor, the bridges and the scopes.

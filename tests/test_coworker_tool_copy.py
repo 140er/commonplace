@@ -35,6 +35,8 @@ WIRE_FILES = {
     "commonplace/chat/status.py",  # JSON field.
     "commonplace/chat/routes.py",  # JSON field.
     "commonplace/runner/sessions.py",  # TOML kind comparisons.
+    "commonplace/live/store.py",  # T3 thread flag `orchestrator`, view and count key `orchestrators`.
+    "commonplace/live/routes.py",  # `/api/live/chats` view value `orchestrators`.
 }
 # Internal logging and extraction patterns do not supply product copy.
 INTERNAL_STRINGS = {

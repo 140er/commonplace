@@ -30,6 +30,20 @@ host keeps the full record, and verbatim transcripts reach memory through sync. 
 the thread's signal. It shows on the Live page, in `live_status`, and as an `agent.signal` event
 (label only) for webhooks.
 
+## Every chat, and talking to it (API)
+
+A bridge (version 2) lists every thread of its host but sends messages only for threads touched in
+the last three days or running. Reading an older thread in the browser asks its bridge for the
+history (an outbox `fetch` row, never delivered as a message). For an idle or failed thread the host
+still lists, that copy leaves the mirror 14 days after it was last opened (the host keeps the full
+record and sends it again); a settled, archived or vanished thread keeps its history in the mirror. `GET /api/live/chats` pages through
+every thread (views `all`, `orchestrators`, `archived`; search over title, project, host, model and
+last line), with threads asking for the owner, pinned or running on top. A thread is an orchestrator
+when it started a subagent or its title says lead or orchestrator. Sending into a thread silent for 7
+days or more needs `confirm_stale`; a message for an offline host waits up to 24 hours and can be
+withdrawn (`POST /api/live/cancel`). With phone notifications on, a `NEEDS-JEFFREY:` or `DONE:` line
+sends a notification that names no content.
+
 ## Set up a host
 
 On the Live page, click **+**, type a host name (`mac`, `t3code-home`) and **Add**. Run the
@@ -117,7 +131,8 @@ commonplace token live-scopes grokbot --workspace WS --add agents:send
 
 ## HTTP
 
-`GET /api/live`, `GET /api/live/thread?id=`, `GET /api/live/stream?after=&thread=` (SSE,
+`GET /api/live`, `GET /api/live/chats?view=&q=&limit=&offset=`, `GET /api/live/thread?id=`,
+`POST /api/live/pin`, `POST /api/live/cancel`, `GET /api/live/stream?after=&thread=` (SSE,
 `changes` frames with the changed hosts, threads, items and outbox rows), `POST /api/live/send`;
 bridges use `POST /api/live/publish`, `GET /api/live/outbox?host=&wait=` and
 `POST /api/live/outbox/ack`.

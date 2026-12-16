@@ -1,7 +1,9 @@
 ## live
 
-- **Paths:** `commonplace/live/`, `tests/test_live.py`, `tests/test_live_bridge.py`, `tests/deck_live.mjs`, `tests/test_deck_live_js.py`, `commonplace/web/static/deck-live.js`, `commonplace/web/static/deck-live.css`, `docs/live.md`
+- **Paths:** `commonplace/live/`, `tests/test_live.py`, `tests/test_live_bridge.py`, `tests/test_live_chats.py`, `tests/deck_live.mjs`, `tests/test_deck_live_js.py`, `commonplace/web/static/deck-live.js`, `commonplace/web/static/deck-live.css`, `docs/live.md`
 - **Owns:**
+
+  - The chat list for the rewrite (16 Dec 2026): `GET /api/live/chats` (views all, orchestrators, archived; search over title, project, host, model and last line; pages of 50; the threads asking for the owner, pinned or running on top), `POST /api/live/pin`, `POST /api/live/cancel`, phone notifications for `NEEDS-JEFFREY:` and `DONE:` (`notify.py`, through the owner's phone subscription, no thread words), and the `fetch` outbox kind that asks a bridge for an old thread's history.
 
   - The live mirror of agent threads (card: Jeffrey's ask of 14 Dec 2026): the workspace file `live.sqlite3` (`live_hosts`, `live_threads`, `live_items`, `live_outbox`, one `live_counter` rev) in `store.py`, the in-process wake-ups for readers (`hub.py`), `/api/live*` (`routes.py`) and the MCP tools `live_status`, `live_read` (`threads:read`) and `live_send` (`agents:send`, trusted only) in `tools.py`.
 
@@ -12,6 +14,8 @@
   - The `#/live` page (`deck-live.js`, `deck-live.css`): hosts and threads with live status, a thread's timeline and the composer, fed by one SSE stream.
 
 - **Promises:**
+
+  - Every thread of a host is listed (bridge version 2 sends every thread row; only messages are limited to threads touched in three days, running, or asked for). A thread is an orchestrator when it started a subagent (T3 lineage) or its title says lead or orchestrator; pinned in T3 or in Commonplace keeps it on top. Sending into a thread silent for 7 days needs `confirm_stale` (409 `stale` otherwise), from the browser and from `live_send`. The history of an idle or failed T3 thread the host still lists leaves the mirror 14 days after it was last opened (its row and last line stay, and opening it fetches the history again); settled, archived and vanished threads and Claude Code sessions keep theirs, since the mirror may hold the only copy. A thread with no readable time is not treated as silent. A bridge older than version 2 never receives a `fetch` row.
 
   - Every change takes the next rev from one counter, so a reader holding `after=<rev>` misses nothing; an unchanged republish changes no rev.
 
@@ -25,11 +29,15 @@
 
 - **How it fails:**
 
+  - A first sync of a big host queues more rows than the backlog bound: the bridge trims after publishing and drops items before thread rows. A T3 thread list that takes seconds to read is read at most every two read-times (last list stands in). A phone notification that fails is logged, not retried.
+
   - A host that has not published for 90 s shows offline; a message no bridge picked up in 10 minutes fails with a reason; a message claimed but not acknowledged is offered again after 3 minutes.
 
   - A source that is down (T3 server stopped, unreadable transcript) is logged and skipped; the other source keeps publishing. The bridge backs off up to 30 s while the hub is unreachable.
 
 - **Tests:**
+
+  - `tests/test_live_chats.py`: list, views, search and paging; orchestrators by child, title and pin; the 7-day confirmation; cancel; history fetched on opening and never sent to an old bridge; expiry; the full thread index with chunked publishing; backlog trim; slow thread-list back-off; the phone notification.
 
   - `tests/test_live.py`: publish and owner reads, owner-only and bridge-only access, redaction, signals and their events, the chat outbox round trip and long-poll wake, send refusals, the SSE stream pushing status and items, the MCP tools for Chief, the item cap, host binding, and `set_connection_live_scopes`.
 
