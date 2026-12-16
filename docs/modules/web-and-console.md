@@ -3,6 +3,8 @@
 - **Paths:** `commonplace/web/`, `commonplace/console/`
 - **Owns:**
 
+  - The chat app in `commonplace/web/ui/` (16 Dec 2026): `index.html`, `app.js`, `app.css`, icons and `manifest.webmanifest`, served as `/app/*` with no build step. Screens: chats (`#/`), one chat (`#/chat/<id>`) and settings (`#/instellingen`: computers, phone notifications, sign-out); sign-in by provider or email link.
+
   - The conversation and Compute page controllers (`web/static/coworkers.js`, `compute.js`, with `coworkers.css` and `compute.css`) render escaped, session- and route-fenced state. Their nested Deck placement and legacy redirects follow the workspace-pages fragment; classic navigation is unchanged.
 
   - The owner Compute page (`web/static/compute.js`) renders machines, scopes, proposals, approvals and execution evidence from server-authoritative state, escapes every value and fences responses to the current session and route.
@@ -63,6 +65,8 @@
   - Settings mounts the owner-only Tool policy section (`tool-policy.js`) after Scheduled prompts; the section removes itself for anyone the route refuses.
 
 - **Promises:**
+  - After sign-in the chat list is the first screen; no screen asks for or names a missing model. A chat shows its own model as a label only.
+
   - Project settings show a model field pair for each role (orchestrator, builder, reviewer, gate) and an escalation rule form (failed rounds, labels, stronger model); non-owners see both read-only without a save button.
 
   - The operational Admin owner predicate stays intact; console sections bind target generations and five-second transport/body deadlines with clearing on teardown.
@@ -168,6 +172,8 @@
 
 - **How it fails:**
 
+  - A lost stream reconnects with its last rev; a closed one (signed out) reloads into sign-in.
+
   - Unknown stores differ from empty inventories; failed sections retry independently and exact authority loss clears all metadata.
 
   - A hub that sends no ledger with a start shows the Runs list as before, without ledger lines.
@@ -181,6 +187,8 @@
   - Rendering errors surface in the browser; the server state is unaffected.
 
 - **Tests:**
+
+  - `tests/test_chat_app_browser.py` walks the app at 390x844 against a real gateway (needs Playwright).
 
   - `tests/test_instance_admin_ui.py` and its deterministic served-asset harness exercise denial, target changes, stalled decoding and rail/mobile command navigation; `tests/workbench_e2e/test_instance_admin.py` covers real-browser retry, foreign targets and responsive navigation.
 
