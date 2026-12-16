@@ -3,6 +3,8 @@
 - **Paths:** `commonplace/web/`, `commonplace/console/`
 - **Owns:**
 
+  - Light and dark for the chat app (16 Dec 2026): `web/ui/theme.js` sets `data-theme` before the first paint from the device's choice in Instellingen (Systeem, Licht, Donker; `localStorage` key `cmmn.theme`), else `prefers-color-scheme`, and sets the `theme-color` the phone's status bar uses. The server-rendered sign-in, recovery, invite and skill pages load it too.
+
   - The chat app in `commonplace/web/ui/` (16 Dec 2026): `index.html`, `app.js`, `app.css`, icons and `manifest.webmanifest`, served as `/app/*` with no build step. Screens: chats (`#/`), one chat (`#/chat/<id>`) and settings (`#/instellingen`: computers, phone notifications, sign-out); sign-in by provider or email link.
 
   - The conversation and Compute page controllers (`web/static/coworkers.js`, `compute.js`, with `coworkers.css` and `compute.css`) render escaped, session- and route-fenced state. Their nested Deck placement and legacy redirects follow the workspace-pages fragment; classic navigation is unchanged.
@@ -67,6 +69,7 @@
   - Phase 4 of the rewrite (16 Dec 2026) removed the old web frontend: all of `commonplace/web/static/` (179 files: the board, bots, compute, decide, budgets, console, rules, deck, admin, memory and project-chat pages, their styles, fonts and brand files) and its bundler. `commonplace/web/ui/` is the only app served as `/app/*`. `web/assets.py` is gone: its module graph, route preload and boot guard served only the old pages, and `etag` now lives in `web/__init__.py`. The invite join page and the skill deck preview keep their small scripts (`join.js`, `skill-deck.js`, `skill-deck.css`), now in `web/ui/`; the server-rendered sign-in confirmation, join and skill pages link only `/app/app.css`.
 
 - **Promises:**
+  - Every text on every app screen meets WCAG AA contrast in light and dark (`tests/test_chat_app_browser.py` measures it).
   - After sign-in the chat list is the first screen; no screen asks for or names a missing model. A chat shows its own model as a label only.
 
   - Project settings show a model field pair for each role (orchestrator, builder, reviewer, gate) and an escalation rule form (failed rounds, labels, stronger model); non-owners see both read-only without a save button.

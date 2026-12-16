@@ -62,7 +62,7 @@ def signin_recovery(h, state, status, headers=None):
     destination = "/app/" if state == "sent" else f"/app/?signin={state}"
     body = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{title} - Commonplace</title><link rel="stylesheet" href="/app/app.css"></head><body>
+<title>{title} - Commonplace</title><script src="/app/theme.js"></script><link rel="stylesheet" href="/app/app.css"></head><body>
 <main class="signin"><img class="logo" src="/app/icon.svg" alt=""><h1>{title}</h1>
 <p class="signin-msg" role="status">{message}</p>
 <a class="btn primary" href="{destination}">Retry</a>

@@ -140,11 +140,14 @@ function listView() {
     </main>`;
 }
 
+let listSeq = 0;
 async function loadList({ keep = false } = {}) {
   const params = new URLSearchParams({ view: state.view, limit: String(keep ? state.loaded : PAGE) });
   if (state.q) params.set("q", state.q);
   if (!keep) state.loaded = PAGE;
+  const seq = ++listSeq;
   const data = await api(`/api/live/chats?${params}`);
+  if (seq !== listSeq) return; // a newer list read (other search or filter) is on its way
   state.hosts = data.hosts;
   if (!state.stream) state.rev = data.rev;
   state.list = data;
@@ -156,7 +159,9 @@ async function loadMore() {
   if (!l || l.next === null) return;
   const params = new URLSearchParams({ view: state.view, limit: String(PAGE), offset: String(l.next) });
   if (state.q) params.set("q", state.q);
+  const seq = listSeq;
   const data = await api(`/api/live/chats?${params}`);
+  if (seq !== listSeq || state.list !== l) return;
   l.threads.push(...data.threads);
   l.next = data.next;
   state.loaded = l.threads.length;
@@ -315,7 +320,8 @@ async function send(form, confirmed = false) {
       body: { thread: c.thread.id, text, confirm_stale: confirmed },
     });
     keepNewer(c.outbox, message);
-    box.value = "";
+    // The stream may have repainted while sending: clear the composer that is on screen now.
+    for (const el of [box, root.querySelector("textarea[name=text]")]) if (el) el.value = "";
     sessionStorage.removeItem(`draft:${c.thread.id}`);
     paint({ bottom: true });
   } catch (error) {
@@ -351,9 +357,19 @@ function settingsView(extra = {}) {
         <form class="addhost" data-addhost><label>Computer toevoegen of opnieuw koppelen<input name="host" placeholder="bijvoorbeeld mac" pattern="[a-z0-9][a-z0-9-]{0,39}" autocapitalize="off" autocomplete="off" required></label><button class="btn">Koppel</button></form>
         ${extra.command ? `<p>Plak dit op <b>${esc(extra.command.host)}</b> in een terminal (werkt één keer, 10 minuten):</p><pre class="cmd">${esc(extra.command.command)}</pre><button type="button" class="btn" data-copy="${esc(extra.command.command)}">Kopieer</button>` : ""}
       </section>
+      <section><h2>Weergave</h2>${themeChoice()}</section>
       <section><h2>Meldingen op je telefoon</h2>${pushBody}</section>
       <section><h2>Account</h2><p>${esc(state.me?.email || "")}</p><button type="button" class="btn" data-logout>Uitloggen</button></section>
     </main>`;
+}
+
+const THEMES = [["system", "Systeem"], ["light", "Licht"], ["dark", "Donker"]];
+
+function themeChoice() {
+  const current = globalThis.commonplaceTheme?.choice() || "system";
+  return `<div class="themes" role="group" aria-label="Weergave">${THEMES.map(
+    ([value, label]) => `<button type="button" class="btn" data-theme-set="${value}" aria-pressed="${current === value}">${label}</button>`,
+  ).join("")}</div><p class="hint">Systeem volgt de instelling van dit apparaat. De keuze geldt alleen op dit apparaat.</p>`;
 }
 
 let settingsExtra = {};
@@ -398,6 +414,7 @@ function paint({ bottom = false } = {}) {
   const active = document.activeElement;
   const draft = root.querySelector("textarea[name=text]")?.value;
   const search = active?.name === "q";
+  const typed = search ? active.value : null; // a list update never undoes typing
   root.innerHTML = r.name === "chat" ? chatView() : r.name === "settings" ? settingsView(settingsExtra) : listView();
   const box = root.querySelector("textarea[name=text]");
   if (box && state.chat) {
@@ -407,8 +424,11 @@ function paint({ bottom = false } = {}) {
   }
   if (search) {
     const input = root.querySelector("input[name=q]");
-    input.focus();
-    input.setSelectionRange(input.value.length, input.value.length);
+    if (input) {
+      input.value = typed;
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    }
   }
   if (stick) window.scrollTo(0, document.scrollingElement.scrollHeight);
 }
@@ -571,7 +591,10 @@ root.addEventListener("click", async (event) => {
   const el = event.target.closest("button");
   if (!el) return;
   try {
-    if (el.dataset.view) {
+    if (el.dataset.themeSet) {
+      globalThis.commonplaceTheme?.set(el.dataset.themeSet);
+      paint();
+    } else if (el.dataset.view) {
       state.view = el.dataset.view;
       state.list = null;
       paint();
