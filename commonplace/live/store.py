@@ -38,7 +38,9 @@ OUTBOX_KINDS = ("send", "fetch")  # fetch: the bridge publishes an old thread's 
 STALE_S = 7 * 86400  # sending into a thread this long silent needs a confirmation
 KEEP_OPENED_S = 14 * 86400  # history of an old thread leaves the mirror this long after opening
 EXPIRE_EVERY_S = 3600
-ORCHESTRATOR_RE = re.compile(r"\b(lead|orchestrator)\b", re.IGNORECASE)
+# A title with one of these words marks an orchestrator (T3's own word for a lead thread).
+ORCHESTRATOR_WORDS = ("lead", "orchestrator")
+ORCHESTRATOR_RE = re.compile(r"\b(" + "|".join(ORCHESTRATOR_WORDS) + r")\b", re.IGNORECASE)
 FETCH_MIN_VERSION = 2  # bridges before this treat every outbox row as a message
 
 _SCHEMA = """
