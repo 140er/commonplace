@@ -73,3 +73,42 @@ def test_send_reaches_t3_and_the_answer_comes_back(bots_hub, tmp_path, monkeypat
             time.sleep(2)
     assert answer, "no answer from the thread within 180 s"
     print(f"delivered in {delivered:.1f}s, answered in {time.monotonic() - started:.1f}s")
+
+
+OLD = os.environ.get("COMMONPLACE_LIVE_E2E_OLD_THREAD", "")
+
+
+@pytest.mark.skipif(not OLD, reason="needs COMMONPLACE_LIVE_E2E_OLD_THREAD")
+def test_opening_a_real_old_thread_fetches_its_history(bots_hub, tmp_path, monkeypatch):
+    """Read only: the old thread is listed without its history, and opening it fetches that
+    history from the host. Nothing is sent into it."""
+    h = bots_hub
+    monkeypatch.setenv("HOME", REAL_HOME)
+    token = h.hub.token(
+        "live-bridge:e2e", profile="slim", scopes=["agents:publish"], trust="trusted"
+    )
+    t3 = live_bridge.T3Source(
+        os.environ.get("COMMONPLACE_LIVE_E2E_T3", "t3"), T3_HOME, state_dir=tmp_path
+    )
+    t3.send = None  # a history request must never become a message
+    bridge = live_bridge.Bridge(
+        f"http://127.0.0.1:{h.hub.port}", token, "e2e", t3=t3, state_dir=tmp_path
+    )
+    started = time.monotonic()
+    bridge.tick()
+    listed = time.monotonic() - started
+    listing = h.get(h.owner, "/api/live/chats?limit=1")[1]
+    tid = f"e2e/{OLD}"
+    status, body, _ = h.get(h.owner, f"/api/live/thread?id={tid}")
+    assert status == 200, body
+    assert body["items"] == [] and body["fetch"]["kind"] == "fetch"
+    started = time.monotonic()
+    assert bridge.deliver_once(wait=0) == 1
+    bridge.tick()
+    items = h.get(h.owner, f"/api/live/thread?id={tid}")[1]["items"]
+    fetched = time.monotonic() - started
+    assert items, "no history came back"
+    print(
+        f"listed {listing['counts']['all']} threads in {listed:.1f}s;"
+        f" history of {tid}: {len(items)} items in {fetched:.1f}s"
+    )

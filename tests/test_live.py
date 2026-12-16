@@ -21,7 +21,7 @@ THREAD = {
     "model": "claude-opus-5-5",
     "status": "running",
     "can_send": True,
-    "updated_at": "2026-12-14T10:00:00Z",
+    "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),  # recent: sendable
 }
 
 

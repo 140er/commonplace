@@ -6,7 +6,9 @@ Outbound HTTPS only; nothing listens. Sources:
 * **T3** - reads ``/api/orchestration/shell`` (every thread and its status) and
   ``/api/orchestration/threads/<id>/bounded`` (messages, reasoning, tool calls) from the local
   T3 server with a scoped session token it issues itself (``t3 auth session issue``), and
-  delivers queued chat messages with ``t3 thread send``.
+  delivers queued chat messages with ``t3 thread send``. Every thread is published as a
+  list entry; messages only for threads touched in the last three days, running, or asked
+  for from Commonplace (a ``fetch`` row in the outbox, when someone opens an old chat).
 * **Claude Code** - follows ``~/.claude/projects/*/*.jsonl`` transcripts of sessions not run by
   T3 (``entrypoint`` other than ``sdk-ts``). Read-only: those sessions cannot take messages.
 
@@ -19,6 +21,7 @@ Configuration comes from the environment (an ``env`` file the service loads):
     COMMONPLACE_LIVE_T3        T3 CLI command (default: t3; e.g. t3-mac)
     COMMONPLACE_LIVE_T3_HOME   T3 data dir for the runtime state (default: $T3CODE_HOME or ~/.t3)
     COMMONPLACE_LIVE_CLAUDE    1 to follow Claude Code transcripts (default 1)
+    COMMONPLACE_LIVE_T3_URL    optional: where a person opens this host's T3 ("Verder in T3")
 """
 
 from __future__ import annotations
@@ -39,10 +42,14 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-VERSION = "1"
+VERSION = "2"  # 2: every thread listed, history on request (outbox kind "fetch")
 POLL_S = 1.0
 HEARTBEAT_S = 30.0
-THREAD_WINDOW_S = 3 * 86400  # publish threads touched in the last three days
+THREAD_WINDOW_S = 3 * 86400  # follow the messages of threads touched in the last three days
+SHELL_TIMEOUT_S = 90  # the thread list of a busy T3 server can take a while
+SHELL_SPACING = 2  # wait at least this many times the last read's duration between reads
+WANTED_S = 6 * 3600  # follow an older thread's messages this long after it was asked for
+MAX_THREAD_ROWS = 400  # thread rows per publish request (the hub takes 500)
 CLAUDE_WINDOW_S = 6 * 3600  # follow Claude Code transcripts touched in the last six hours
 CLAUDE_RUNNING_S = 45  # a transcript written this recently is a running session
 MAX_TEXT = 8000
@@ -185,6 +192,10 @@ class T3Source:
         self.origin = None
         self.projects: dict = {}
         self.seen_updated: dict = {}
+        self.wanted: dict = {}  # thread id -> when Commonplace asked for its history
+        self._shell_at = 0.0  # when the last thread list read started
+        self._shell_cost = 0.0  # how long it took
+        self._last_threads: list = []
         # thread id -> last row sent, to settle vanished threads; on disk so a thread that
         # vanished while the bridge was down is settled after a restart too.
         self.published: dict = self._load_published()
@@ -255,23 +266,36 @@ class T3Source:
         self.token = self._issue()
         return self.token
 
-    def _get(self, path):
+    def _get(self, path, timeout=20):
         self.origin = self._runtime_origin() or self.origin
         if not self.origin:
             raise RuntimeError("T3 server is not running")
         headers = {"x-t3-orchestration-protocol": "2"}
         try:
-            return _request(self.origin + path, token=self._token(), headers=headers, timeout=20)
+            return _request(
+                self.origin + path, token=self._token(), headers=headers, timeout=timeout
+            )
         except HttpError as exc:
             if exc.status not in (401, 403):
                 raise
             return _request(
-                self.origin + path, token=self._token(fresh=True), headers=headers, timeout=20
+                self.origin + path, token=self._token(fresh=True), headers=headers, timeout=timeout
             )
 
     def poll(self, now: float):
-        """(threads, items) changed since the last poll."""
-        shell = self._get("/api/orchestration/shell")
+        """(threads, items) changed since the last poll.
+
+        The thread list of a big T3 server is megabytes; while it is slow to read, read it
+        less often (the last list stands in, with no new items)."""
+        slow = self._shell_cost >= 1.0
+        if self._last_threads and slow and now - self._shell_at < SHELL_SPACING * self._shell_cost:
+            return list(self._last_threads), []
+        started = time.monotonic()
+        self._shell_at = now
+        try:
+            shell = self._get("/api/orchestration/shell", timeout=SHELL_TIMEOUT_S)
+        finally:
+            self._shell_cost = time.monotonic() - started
         self.projects = {p["id"]: p.get("title") or "" for p in shell.get("projects") or []}
         threads, items = [], []
         for t in shell.get("threads") or []:
@@ -279,9 +303,13 @@ class T3Source:
                 continue
             updated = t.get("updatedAt") or ""
             status, detail = _status(t)
-            if status != "running" and _age(updated, now) > THREAD_WINDOW_S:
-                continue
             model = (t.get("modelSelection") or {}).get("model") or ""
+            lineage = t.get("lineage") or {}
+            parent = (
+                lineage.get("parentThreadId") or ""
+                if lineage.get("relationshipToParent") == "subagent"
+                else ""
+            )
             threads.append(
                 {
                     "id": t["id"],
@@ -296,9 +324,16 @@ class T3Source:
                     "started_at": t.get("createdAt") or "",
                     "updated_at": updated,
                     "archived": bool(t.get("archivedAt")),
+                    "parent": parent,
+                    "pinned": bool(t.get("pinnedAt")),
                 }
             )
-            if self.seen_updated.get(t["id"]) == updated:
+            follow = (
+                status in ("running", "waiting")
+                or _age(updated, now) <= THREAD_WINDOW_S
+                or now - self.wanted.get(t["id"], 0) <= WANTED_S
+            )
+            if not follow or self.seen_updated.get(t["id"]) == updated:
                 continue
             try:
                 items.extend(self.items(t["id"]))
@@ -307,6 +342,7 @@ class T3Source:
                 log.warning("thread %s: %s", t["id"], exc)
         alive = {t["id"] for t in shell.get("threads") or []}
         self.seen_updated = {k: v for k, v in self.seen_updated.items() if k in alive}
+        self.wanted = {k: v for k, v in self.wanted.items() if now - v <= WANTED_S}
         current = {t["id"]: t for t in threads}
         for gone in set(self.published) - set(current):
             # Deleted, or older than the window: its last state must not stay "running".
@@ -319,6 +355,7 @@ class T3Source:
             except OSError as exc:
                 log.warning("could not save published threads: %s", exc)
         self.published = current
+        self._last_threads = list(current.values())
         return threads, items
 
     def items(self, native_id):
@@ -331,6 +368,11 @@ class T3Source:
                 item["thread"] = native_id
                 out.append(item)
         return out
+
+    def fetch(self, native_id: str, now: float | None = None):
+        """An old thread's history, asked for from Commonplace; followed a while after."""
+        self.wanted[native_id] = time.time() if now is None else now
+        return self.items(native_id)
 
     def send(self, native_id: str, text: str):
         try:
@@ -530,8 +572,9 @@ class ClaudeSource:
 
 # ── bridge ────────────────────────────────────────────────────────────────
 class Bridge:
-    def __init__(self, hub, token, host, label="", t3=None, claude=None, state_dir=None):
+    def __init__(self, hub, token, host, label="", t3=None, claude=None, state_dir=None, t3_url=""):
         self.hub = hub.rstrip("/")
+        self.t3_url = t3_url
         self.token = token
         self.host = host
         self.label = label or host
@@ -550,6 +593,9 @@ class Bridge:
         self.delivered: dict = self._load_delivered()
         self.last_publish = 0.0
         self.stop = threading.Event()
+        # History fetched by the delivery thread, handed to the publishing thread.
+        self._fetched: list = []
+        self._fetched_lock = threading.Lock()
 
     def _load_delivered(self) -> dict:
         try:
@@ -566,19 +612,29 @@ class Bridge:
     def _digest(self, row):
         return hashlib.sha1(json.dumps(row, sort_keys=True).encode()).hexdigest()
 
-    def _queue(self, kind, rows, key):
+    def _queue(self, kind, rows, key, force=False):
+        """Rows the hub does not have yet; ``force`` also resends what it had (the hub
+        dropped an old thread's history from its mirror and asked for it again)."""
         for row in rows:
             k = (kind, key(row))
             digest = self._digest(row)
-            if self.sent.get(k) != digest:
+            if force or self.sent.get(k) != digest:
                 self.backlog.pop(k, None)  # a newer version goes to the end
                 self.backlog[k] = (digest, row)
-        dropped = 0
-        while len(self.backlog) > MAX_BACKLOG:
-            self.backlog.pop(next(iter(self.backlog)))
-            dropped += 1
-        if dropped:
-            log.warning("hub unreachable: dropped %d oldest unpublished rows", dropped)
+
+    def _trim_backlog(self):
+        """Keep the backlog bounded while the hub is unreachable: drop the oldest items
+        first. Thread rows go last, so the chat list stays complete."""
+        over = len(self.backlog) - MAX_BACKLOG
+        if over <= 0:
+            return
+        for kind in ("i", "t"):
+            for k in [k for k in self.backlog if k[0] == kind][:over]:
+                del self.backlog[k]
+                over -= 1
+            if over <= 0:
+                break
+        log.warning("hub unreachable: dropped the oldest unpublished rows")
 
     def _prune(self, live_threads):
         """Forget digests of threads no source reports any more (bounded memory)."""
@@ -604,13 +660,33 @@ class Bridge:
             items += i
         self._queue("t", threads, lambda r: r["id"])
         self._queue("i", items, lambda r: (r["thread"], r["id"]))
+        with self._fetched_lock:
+            fetched, self._fetched = self._fetched, []
+        if fetched:
+            self._queue("i", fetched, lambda r: (r["thread"], r["id"]), force=True)
         if not self.backlog and now - self.last_publish < HEARTBEAT_S:
             return 0
+        try:
+            return self._publish_backlog(kinds, threads, now)
+        finally:
+            # After publishing, not before: a first sync queues more rows than the bound.
+            self._trim_backlog()
+
+    def _publish_backlog(self, kinds, threads, now) -> int:
         pending = list(self.backlog.items())
         fresh_threads = [(k, d, r) for k, (d, r) in pending if k[0] == "t"]
         fresh_items = [(k, d, r) for k, (d, r) in pending if k[0] == "i"]
-        # Threads first, then items in chunks the hub accepts.
-        batches = [(fresh_threads, [])]
+        # Threads first, then items, in chunks the hub accepts.
+        batches = []
+        chunk, size = [], 0
+        for entry in fresh_threads:
+            weight = len(json.dumps(entry[2], ensure_ascii=False).encode()) + 16
+            if chunk and (size + weight > MAX_BATCH_BYTES or len(chunk) >= MAX_THREAD_ROWS):
+                batches.append((chunk, []))
+                chunk, size = [], 0
+            chunk.append(entry)
+            size += weight
+        batches.append((chunk, []))  # also the heartbeat when nothing changed
         chunk, size = [], 0
         for entry in fresh_items:
             weight = len(json.dumps(entry[2], ensure_ascii=False).encode()) + 16
@@ -646,6 +722,7 @@ class Bridge:
             "label": self.label,
             "kinds": kinds,
             "version": VERSION,
+            "t3_url": self.t3_url,
             "threads": [r for _, _, r in bt],
             "items": [r for _, _, r in bi],
         }
@@ -698,7 +775,15 @@ class Bridge:
                 try:
                     if self.t3 is None:
                         raise RuntimeError("no T3 server on this host")
-                    self.t3.send(msg["native_thread"], msg["text"])
+                    if msg.get("kind", "send") == "fetch":
+                        items = self.t3.fetch(msg["native_thread"])
+                        with self._fetched_lock:
+                            self._fetched.extend(items)
+                        detail = f"{len(items)} items"
+                    elif msg.get("kind", "send") == "send":
+                        self.t3.send(msg["native_thread"], msg["text"])
+                    else:
+                        raise RuntimeError(f"unknown outbox kind {msg.get('kind')!r}")
                 except Exception as exc:
                     ok, detail = False, str(exc)[:300]
                 self.delivered[mid] = [ok, detail]
@@ -774,7 +859,15 @@ def from_env(env=os.environ) -> Bridge:
     if t3_cli and t3_cli != "off":
         t3 = T3Source(t3_cli, home or env.get("T3CODE_HOME") or "~/.t3")
     claude = ClaudeSource() if env.get("COMMONPLACE_LIVE_CLAUDE", "1") != "0" else None
-    return Bridge(hub, token, host, env.get("COMMONPLACE_LIVE_LABEL", ""), t3, claude)
+    return Bridge(
+        hub,
+        token,
+        host,
+        env.get("COMMONPLACE_LIVE_LABEL", ""),
+        t3,
+        claude,
+        t3_url=env.get("COMMONPLACE_LIVE_T3_URL", "").strip(),
+    )
 
 
 # ── service install (launchd / systemd user unit) ─────────────────────────

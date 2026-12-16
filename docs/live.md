@@ -30,6 +30,27 @@ host keeps the full record, and verbatim transcripts reach memory through sync. 
 the thread's signal. It shows on the Live page, in `live_status`, and as an `agent.signal` event
 (label only) for webhooks.
 
+## Every chat, and talking to it
+
+The app opens on the chat list (`/app/`): every thread of every host, newest first, with the
+ones asking for you, pinned or running on top. **Orchestrators** lists threads that started a
+subagent or whose title says lead or orchestrator; **Archief** holds archived threads. The search
+field matches title, project, host, model and last line across all chats.
+
+A bridge (version 2) lists every thread but sends messages only for threads touched in the last
+three days or running. Opening an older chat asks its bridge for the history (a `fetch` row in
+the outbox; it is never delivered as a message), which then stays in the mirror until 14 days
+after you last opened it. The host keeps the full record.
+
+A chat answers with its own model on its host; Commonplace never asks for one. Sending into a
+thread silent for 7 days or more asks once for confirmation (`confirm_stale`). A message for an
+offline host waits up to 24 hours and can be withdrawn while queued. A star pins a chat to the
+top. Claude Code sessions outside T3 are read-only and offer **Verder in T3** (the host's
+`COMMONPLACE_LIVE_T3_URL`, else the session id to copy).
+
+With phone notifications on (Settings), a `NEEDS-JEFFREY:` or `DONE:` line sends a notification
+that names no content and opens the chat.
+
 ## Set up a host
 
 On the Live page, click **+**, type a host name (`mac`, `t3code-home`) and **Add**. Run the
@@ -117,7 +138,8 @@ commonplace token live-scopes grokbot --workspace WS --add agents:send
 
 ## HTTP
 
-`GET /api/live`, `GET /api/live/thread?id=`, `GET /api/live/stream?after=&thread=` (SSE,
+`GET /api/live`, `GET /api/live/chats?view=&q=&limit=&offset=`, `GET /api/live/thread?id=`,
+`POST /api/live/pin`, `POST /api/live/cancel`, `GET /api/live/stream?after=&thread=` (SSE,
 `changes` frames with the changed hosts, threads, items and outbox rows), `POST /api/live/send`;
 bridges use `POST /api/live/publish`, `GET /api/live/outbox?host=&wait=` and
 `POST /api/live/outbox/ack`.

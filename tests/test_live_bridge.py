@@ -131,7 +131,7 @@ class FakeT3:
             "title": "Build",
             "status": self.status,
             "can_send": True,
-            "updated_at": "2026-12-14T10:00:00Z",
+            "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }
         return [thread], list(self.items)
 
@@ -200,7 +200,7 @@ def test_vanished_t3_threads_are_settled(monkeypatch, tmp_path):
         {"projects": [], "threads": []},
     ]
     monkeypatch.setattr(
-        source, "_get", lambda path: shells.pop(0) if "shell" in path else {"projection": {}}
+        source, "_get", lambda path, **kw: shells.pop(0) if "shell" in path else {"projection": {}}
     )
     first, _ = source.poll(time.time())
     assert first[0]["status"] == "running"
@@ -302,11 +302,11 @@ def test_a_thread_that_vanished_while_the_bridge_was_down_is_settled(monkeypatch
         "threads": [{"id": "b", "status": "running", "updatedAt": "2026-12-14T10:00:00Z"}],
     }
     monkeypatch.setattr(
-        before, "_get", lambda path: shell if "shell" in path else {"projection": {}}
+        before, "_get", lambda path, **kw: shell if "shell" in path else {"projection": {}}
     )
     before.poll(time.time())
     after = bridge.T3Source("t3", "/nonexistent", state_dir=tmp_path)  # the bridge restarted
-    monkeypatch.setattr(after, "_get", lambda path: {"projects": [], "threads": []})
+    monkeypatch.setattr(after, "_get", lambda path, **kw: {"projects": [], "threads": []})
     threads, _ = after.poll(time.time())
     assert [(t["id"], t["status"]) for t in threads] == [("b", "settled")]
 

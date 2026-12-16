@@ -10,6 +10,7 @@ per thread. Every write takes the next ``rev`` from one counter, so a reader hol
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 from datetime import datetime, timezone
@@ -24,13 +25,21 @@ MAX_TEXT = 20_000  # characters kept per item
 MAX_TITLE = 300
 MAX_MESSAGE = 20_000  # a message sent into a thread
 HOST_OFFLINE_S = 90  # a bridge that has not published for this long shows offline
-OUTBOX_EXPIRE_S = 600  # a queued message no bridge picked up by then fails
+OUTBOX_EXPIRE_S = 24 * 3600  # a queued message no bridge picked up by then fails
+FETCH_EXPIRE_S = 600  # a history request no bridge picked up by then fails
+FETCH_AGAIN_S = 60  # one open history request per thread within this time
 RECLAIM_S = 180  # a claimed message not acknowledged by then is offered again
 STATUSES = ("running", "waiting", "idle", "error", "settled", "unknown")
 ITEM_KINDS = ("user", "assistant", "reasoning", "tool", "plan", "status", "other")
 ITEM_STATES = ("running", "completed", "failed", "")
 SIGNALS = ("INFO", "NEEDS-JEFFREY", "DONE")
-OUTBOX_STATES = ("queued", "sending", "delivered", "failed")
+OUTBOX_STATES = ("queued", "sending", "delivered", "failed", "cancelled")
+OUTBOX_KINDS = ("send", "fetch")  # fetch: the bridge publishes an old thread's history
+STALE_S = 7 * 86400  # sending into a thread this long silent needs a confirmation
+KEEP_OPENED_S = 14 * 86400  # history of an old thread leaves the mirror this long after opening
+EXPIRE_EVERY_S = 3600
+ORCHESTRATOR_RE = re.compile(r"\b(lead|orchestrator)\b", re.IGNORECASE)
+FETCH_MIN_VERSION = 2  # bridges before this treat every outbox row as a message
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS live_counter (one INTEGER PRIMARY KEY CHECK (one = 1), rev INTEGER NOT NULL);
@@ -96,7 +105,28 @@ CREATE TABLE IF NOT EXISTS live_outbox (
 );
 CREATE INDEX IF NOT EXISTS live_outbox_host ON live_outbox(host, state, id);
 CREATE INDEX IF NOT EXISTS live_outbox_rev ON live_outbox(rev);
+CREATE TABLE IF NOT EXISTS live_pins (
+    thread_id TEXT PRIMARY KEY,               -- pinned in Commonplace by the owner
+    at REAL NOT NULL
+);
 """
+
+# Columns added after the first release, as (table, column, definition).
+_ADDED = (
+    ("live_threads", "parent", "TEXT NOT NULL DEFAULT ''"),  # thread that started this one
+    ("live_threads", "host_pinned", "INTEGER NOT NULL DEFAULT 0"),  # pinned on the host
+    ("live_threads", "opened_at", "REAL NOT NULL DEFAULT 0"),  # last read by the owner
+    ("live_outbox", "kind", "TEXT NOT NULL DEFAULT 'send'"),
+    ("live_hosts", "t3_url", "TEXT NOT NULL DEFAULT ''"),  # where a person opens T3 there
+)
+
+
+def _migrate(conn):
+    for table, column, definition in _ADDED:
+        names = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+        if column not in names:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+    conn.execute("CREATE INDEX IF NOT EXISTS live_threads_parent ON live_threads(parent)")
 
 
 class Invalid(ValueError):
@@ -105,6 +135,12 @@ class Invalid(ValueError):
 
 class Missing(LookupError):
     pass
+
+
+class Stale(Invalid):
+    """The thread has been silent for a week; the sender must confirm."""
+
+    code = "stale"
 
 
 def _iso(ts: float | None = None) -> str:
@@ -141,6 +177,20 @@ def thread_id(host: str, native_id: str) -> str:
     return f"{host}/{native_id}"
 
 
+def _epoch(iso: str) -> float:
+    try:
+        return datetime.fromisoformat((iso or "").replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def _version(value) -> int:
+    try:
+        return int(str(value or "0").split(".", 1)[0])
+    except ValueError:
+        return 0
+
+
 def open_live(gateway, workspace_id: str) -> "LiveStore":
     stores = gateway.__dict__.setdefault("_live_stores", {})
     lock = gateway.__dict__.setdefault("_live_stores_lock", threading.Lock())
@@ -158,6 +208,7 @@ class LiveStore:
         self._lock = threading.RLock()
         self._conn = None
         self._path = None
+        self._expired_at = 0.0
 
     # ── connection ────────────────────────────────────────────────────────
     def _connection(self, *, create=True):
@@ -177,6 +228,7 @@ class LiveStore:
                 conn.execute("PRAGMA journal_mode=WAL")
                 conn.execute("PRAGMA synchronous=NORMAL")
                 conn.executescript(_SCHEMA)
+                _migrate(conn)
             except Exception:
                 conn.close()
                 raise
@@ -221,10 +273,11 @@ class LiveStore:
                 kinds = kinds if isinstance(kinds, list) else []
                 rev = self._next_rev(conn)
                 conn.execute(
-                    "INSERT INTO live_hosts (host,label,kinds,connection_id,version,seen_at,rev) "
-                    "VALUES (?,?,?,?,?,?,?) ON CONFLICT(host) DO UPDATE SET label=excluded.label, "
-                    "kinds=excluded.kinds, connection_id=excluded.connection_id, "
-                    "version=excluded.version, seen_at=excluded.seen_at, rev=excluded.rev",
+                    "INSERT INTO live_hosts (host,label,kinds,connection_id,version,seen_at,rev,"
+                    "t3_url) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(host) DO UPDATE SET "
+                    "label=excluded.label, kinds=excluded.kinds, "
+                    "connection_id=excluded.connection_id, version=excluded.version, "
+                    "seen_at=excluded.seen_at, rev=excluded.rev, t3_url=excluded.t3_url",
                     (
                         host,
                         _text(payload.get("label") or host, 80),
@@ -233,6 +286,7 @@ class LiveStore:
                         _text(payload.get("version"), 40),
                         now,
                         rev,
+                        _web_url(payload.get("t3_url")),
                     ),
                 )
                 changed["hosts"] = 1
@@ -257,6 +311,9 @@ class LiveStore:
             except BaseException:
                 conn.execute("ROLLBACK")
                 raise
+            if now - self._expired_at >= EXPIRE_EVERY_S:
+                self._expired_at = now
+                self.expire(now)
             return self.rev(), changed, signals
 
     def _upsert_thread(self, conn, host, raw) -> bool:
@@ -279,10 +336,25 @@ class LiveStore:
             "started_at": _text(raw.get("started_at"), 40),
             "updated_at": _text(raw.get("updated_at"), 40),
             "archived": 1 if raw.get("archived") else 0,
+            "parent": (
+                thread_id(host, raw["parent"][:200])
+                if isinstance(raw.get("parent"), str) and raw["parent"]
+                else ""
+            ),
+            "host_pinned": 1 if raw.get("pinned") else 0,
         }
         old = conn.execute("SELECT * FROM live_threads WHERE id=?", (row["id"],)).fetchone()
         if old is not None and all(old[k] == v for k, v in row.items()):
             return False
+        if row["parent"] and (old is None or old["parent"] != row["parent"]):
+            # The parent becomes an orchestrator with its first child: readers must see it.
+            if not conn.execute(
+                "SELECT 1 FROM live_threads WHERE parent=? AND id<>?", (row["parent"], row["id"])
+            ).fetchone():
+                conn.execute(
+                    "UPDATE live_threads SET rev=? WHERE id=?",
+                    (self._next_rev(conn), row["parent"]),
+                )
         row["rev"] = self._next_rev(conn)
         cols = ",".join(row)
         conn.execute(
@@ -394,8 +466,68 @@ class LiveStore:
                 + " ORDER BY updated_at DESC LIMIT ?",
                 (limit,),
             ).fetchall()
-            offline = _offline(conn, time.time())
-        return [_thread(r, offline) for r in rows]
+            ctx = _context(conn, time.time())
+        return [_thread(r, ctx) for r in rows]
+
+    def list_threads(self, *, view="all", q="", limit=50, offset=0, now=None) -> dict:
+        """The chat list: a page of threads, newest first, plus the threads that need
+        attention (asking for a person, pinned, running) on the first page of ``all``.
+
+        ``view``: ``all`` (not archived), ``orchestrators`` (not archived), ``archived``.
+        ``q`` matches title, project, host, model and last line, case-insensitive."""
+        now = time.time() if now is None else now
+        limit = max(1, min(int(limit), 200))
+        offset = max(0, int(offset))
+        with self._lock:
+            conn = self._connection(create=False)
+            if conn is None:
+                return {"attention": [], "threads": [], "total": 0, "next": None, "counts": {}}
+            rows = conn.execute("SELECT * FROM live_threads ORDER BY updated_at DESC").fetchall()
+            ctx = _context(conn, now)
+        threads = [_thread(r, ctx) for r in rows]
+        counts = {
+            "all": sum(1 for t in threads if not t["archived"]),
+            "orchestrators": sum(1 for t in threads if not t["archived"] and t["orchestrator"]),
+            "archived": sum(1 for t in threads if t["archived"]),
+        }
+        if view == "archived":
+            threads = [t for t in threads if t["archived"]]
+        else:
+            threads = [t for t in threads if not t["archived"]]
+            if view == "orchestrators":
+                threads = [t for t in threads if t["orchestrator"] or t["pinned"]]
+        needle = " ".join((q or "").lower().split())
+        if needle:
+            words = needle.split()
+            threads = [
+                t
+                for t in threads
+                if all(
+                    w
+                    in " ".join(
+                        (t["title"], t["project"], t["host"], t["model"], t["last_text"])
+                    ).lower()
+                    for w in words
+                )
+            ]
+        attention = []
+        if view == "all" and not needle:
+            attention = sorted(
+                (t for t in threads if _attention(t)),
+                key=lambda t: (_attention(t), t["updated_at"]),
+                reverse=True,
+            )[:100]
+            shown = {t["id"] for t in attention}
+            threads = [t for t in threads if t["id"] not in shown]
+        page = threads[offset : offset + limit]
+        more = offset + limit < len(threads)
+        return {
+            "attention": attention if offset == 0 else [],
+            "threads": page,
+            "total": len(threads),
+            "next": offset + limit if more else None,
+            "counts": counts,
+        }
 
     def thread(self, tid: str) -> dict:
         with self._lock:
@@ -405,10 +537,103 @@ class LiveStore:
                 if conn is None
                 else conn.execute("SELECT * FROM live_threads WHERE id=?", (tid,)).fetchone()
             )
-            offline = set() if row is None else _offline(conn, time.time())
-        if row is None:
-            raise Missing(tid)
-        return _thread(row, offline)
+            if row is None:
+                raise Missing(tid)
+            ctx = _context(conn, time.time())
+            data = _thread(row, ctx)
+            data["children"] = [
+                _thread(r, ctx)
+                for r in conn.execute(
+                    "SELECT * FROM live_threads WHERE parent=? ORDER BY updated_at DESC LIMIT 50",
+                    (tid,),
+                ).fetchall()
+            ]
+            data["items_kept"] = conn.execute(
+                "SELECT COUNT(*) AS n FROM live_items WHERE thread_id=?", (tid,)
+            ).fetchone()["n"]
+        return data
+
+    def opened(self, tid: str, now: float | None = None):
+        """The owner opened the thread: its history stays in the mirror a while longer."""
+        now = time.time() if now is None else now
+        with self._lock:
+            conn = self._connection(create=False)
+            if conn is not None:
+                conn.execute("UPDATE live_threads SET opened_at=? WHERE id=?", (now, tid))
+
+    def pin(self, tid: str, pinned: bool, now: float | None = None) -> dict:
+        now = time.time() if now is None else now
+        self.thread(tid)
+        with self._lock:
+            conn = self._connection()
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                if pinned:
+                    conn.execute(
+                        "INSERT OR REPLACE INTO live_pins (thread_id, at) VALUES (?,?)", (tid, now)
+                    )
+                else:
+                    conn.execute("DELETE FROM live_pins WHERE thread_id=?", (tid,))
+                conn.execute(
+                    "UPDATE live_threads SET rev=? WHERE id=?", (self._next_rev(conn), tid)
+                )
+                conn.execute("COMMIT")
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+        return self.thread(tid)
+
+    def expire(self, now: float | None = None) -> int:
+        """Drop the history of old threads nobody opened for a while. Only the mirror:
+        the host keeps the full record, and opening the thread fetches it again."""
+        now = time.time() if now is None else now
+        cutoff = now - KEEP_OPENED_S
+        with self._lock:
+            conn = self._connection(create=False)
+            if conn is None:
+                return 0
+            return conn.execute(
+                "DELETE FROM live_items WHERE thread_id IN (SELECT id FROM live_threads "
+                "WHERE status NOT IN ('running','waiting') AND updated_at<? AND opened_at<?)",
+                (_iso(cutoff), cutoff),
+            ).rowcount
+
+    def request_fetch(self, tid: str, sender: str, now: float | None = None) -> dict | None:
+        """Ask the thread's bridge for its history when the mirror holds none.
+
+        Returns the open request, or None when nothing is needed. A bridge too old to
+        understand the request is never asked (it would deliver it as a message)."""
+        now = time.time() if now is None else now
+        thread = self.thread(tid)
+        if thread["items_kept"] or thread["source"] != "t3":
+            return None
+        with self._lock:
+            conn = self._connection()
+            host = conn.execute(
+                "SELECT version FROM live_hosts WHERE host=?", (thread["host"],)
+            ).fetchone()
+            if host is None or _version(host["version"]) < FETCH_MIN_VERSION:
+                return {"kind": "fetch", "thread": tid, "state": "failed", "detail": "old bridge"}
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                row = conn.execute(
+                    "SELECT * FROM live_outbox WHERE thread_id=? AND kind='fetch' AND "
+                    "(state IN ('queued','sending') OR (state='delivered' AND updated_at>?)) "
+                    "ORDER BY id DESC LIMIT 1",
+                    (tid, now - FETCH_AGAIN_S),
+                ).fetchone()
+                if row is None:
+                    row = conn.execute(
+                        "INSERT INTO live_outbox (thread_id,host,text,sender,state,created_at,"
+                        "updated_at,rev,kind) VALUES (?,?,'',?,'queued',?,?,?,'fetch') "
+                        "RETURNING *",
+                        (tid, thread["host"], sender[:120], now, now, self._next_rev(conn)),
+                    ).fetchone()
+                conn.execute("COMMIT")
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+        return _outbox(row)
 
     def items(self, tid: str, *, after_rev=0, limit=200, tail=False) -> list:
         """Items of a thread in source order. ``tail`` returns the newest ``limit``."""
@@ -453,7 +678,7 @@ class LiveStore:
                 if thread
                 else []
             )
-            offline = _offline(conn, now)
+            ctx = _context(conn, now)
             outbox = conn.execute(
                 "SELECT * FROM live_outbox WHERE rev>?"
                 + (" AND thread_id=?" if thread else "")
@@ -472,13 +697,15 @@ class LiveStore:
         return {
             "rev": rev,
             "hosts": [_host(r, now) for r in hosts],
-            "threads": [_thread(r, offline) for r in threads],
+            "threads": [_thread(r, ctx) for r in threads],
             "items": [_item(r) for r in items],
             "outbox": [_outbox(r) for r in outbox],
         }
 
     # ── chat outbox ───────────────────────────────────────────────────────
-    def send(self, tid: str, text: str, sender: str, now: float | None = None) -> dict:
+    def send(
+        self, tid: str, text: str, sender: str, now: float | None = None, confirm_stale=False
+    ) -> dict:
         now = time.time() if now is None else now
         if not isinstance(text, str) or not text.strip():
             raise Invalid("text required")
@@ -487,6 +714,9 @@ class LiveStore:
         thread = self.thread(tid)
         if not thread["can_send"]:
             raise Invalid("this thread does not accept messages")
+        silent = now - _epoch(thread["updated_at"])
+        if silent >= STALE_S and not confirm_stale:
+            raise Stale(f"this thread has been silent for {int(silent // 86400)} days; confirm")
         with self._lock:
             conn = self._connection()
             conn.execute("BEGIN IMMEDIATE")
@@ -511,10 +741,14 @@ class LiveStore:
                 return []
             conn.execute("BEGIN IMMEDIATE")
             try:
+                found = conn.execute(
+                    "SELECT version FROM live_hosts WHERE host=?", (host,)
+                ).fetchone()
+                fetches = found is not None and _version(found["version"]) >= FETCH_MIN_VERSION
                 for row in conn.execute(
                     "SELECT id FROM live_outbox WHERE host=? AND state IN ('queued','sending') "
-                    "AND created_at<?",
-                    (host, now - OUTBOX_EXPIRE_S),
+                    "AND created_at<CASE kind WHEN 'fetch' THEN ? ELSE ? END",
+                    (host, now - FETCH_EXPIRE_S, now - OUTBOX_EXPIRE_S),
                 ).fetchall():
                     conn.execute(
                         "UPDATE live_outbox SET state='failed', detail='not delivered in time', "
@@ -526,7 +760,9 @@ class LiveStore:
                 # delivered twice.
                 rows = conn.execute(
                     "SELECT * FROM live_outbox WHERE host=? AND (state='queued' OR "
-                    "(state='sending' AND updated_at<?)) ORDER BY id LIMIT 20",
+                    "(state='sending' AND updated_at<?))"
+                    + ("" if fetches else " AND kind='send'")
+                    + " ORDER BY id LIMIT 20",
                     (host, now - RECLAIM_S),
                 ).fetchall()
                 claimed = []
@@ -571,21 +807,52 @@ class LiveStore:
             raise Missing(str(outbox_id))
         return _outbox(row)
 
+    def cancel(self, outbox_id: int, now: float | None = None) -> dict:
+        """Withdraw a message no bridge has picked up yet."""
+        now = time.time() if now is None else now
+        with self._lock:
+            conn = self._connection(create=False)
+            if conn is None:
+                raise Missing(str(outbox_id))
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                row = conn.execute(
+                    "UPDATE live_outbox SET state='cancelled', updated_at=?, rev=? "
+                    "WHERE id=? AND kind='send' AND state='queued' RETURNING *",
+                    (now, self._next_rev(conn), outbox_id),
+                ).fetchone()
+                conn.execute("COMMIT" if row is not None else "ROLLBACK")
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+        if row is None:
+            raise Missing(str(outbox_id))
+        return _outbox(row)
+
     def outbox(self, tid: str, limit=20) -> list:
         with self._lock:
             conn = self._connection(create=False)
             if conn is None:
                 return []
             rows = conn.execute(
-                "SELECT * FROM (SELECT * FROM live_outbox WHERE thread_id=? ORDER BY id DESC "
-                "LIMIT ?) ORDER BY id",
+                "SELECT * FROM (SELECT * FROM live_outbox WHERE thread_id=? AND kind='send' "
+                "ORDER BY id DESC LIMIT ?) ORDER BY id",
                 (tid, limit),
             ).fetchall()
         return [_outbox(r) for r in rows]
 
 
+def _web_url(value) -> str:
+    """An http(s) link to show a person, or ''."""
+    if not isinstance(value, str) or len(value) > 300:
+        return ""
+    value = value.strip()
+    return value if value.startswith(("https://", "http://")) and " " not in value else ""
+
+
 def _host(row, now) -> dict:
     return {
+        "t3_url": row["t3_url"],
         "host": row["host"],
         "label": row["label"],
         "kinds": json.loads(row["kinds"] or "[]"),
@@ -605,8 +872,42 @@ def _offline(conn, now) -> set:
     }
 
 
-def _thread(row, offline=frozenset()) -> dict:
+def _context(conn, now) -> dict:
+    """What a thread row alone does not say: offline hosts, parents of other threads, pins."""
+    return {
+        "offline": _offline(conn, now),
+        "parents": {
+            r["parent"]
+            for r in conn.execute(
+                "SELECT DISTINCT parent FROM live_threads WHERE parent<>''"
+            ).fetchall()
+        },
+        "pins": {r["thread_id"] for r in conn.execute("SELECT thread_id FROM live_pins")},
+    }
+
+
+def _attention(thread) -> int:
+    """Rank for the top of the chat list: asks for a person > pinned > running > none."""
+    if thread["signal"] == "NEEDS-JEFFREY":
+        return 3
+    if thread["pinned"]:
+        return 2
+    if thread["status"] in ("running", "waiting"):
+        return 1
+    return 0
+
+
+def _thread(row, ctx=None) -> dict:
+    ctx = ctx or {}
+    offline = ctx.get("offline") or ()
     data = dict(row)
+    data.pop("opened_at", None)
+    host_pinned = bool(data.pop("host_pinned", 0))
+    data["parent"] = data.get("parent") or ""
+    data["pinned"] = host_pinned or data["id"] in (ctx.get("pins") or ())
+    data["orchestrator"] = data["id"] in (ctx.get("parents") or ()) or bool(
+        ORCHESTRATOR_RE.search(data.get("title") or "")
+    )
     data["can_send"] = bool(data["can_send"])
     data["archived"] = bool(data["archived"])
     if data["host"] in offline and data["status"] in ("running", "waiting"):
@@ -629,6 +930,7 @@ def _outbox(row, with_native=False) -> dict:
         "thread": row["thread_id"],
         "text": row["text"],
         "sender": row["sender"],
+        "kind": row["kind"],
         "state": row["state"],
         "detail": row["detail"],
         "at": _iso(row["created_at"]),

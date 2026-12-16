@@ -184,12 +184,15 @@ EXACT = {
     ("GET", "/api/topology/proposals"): "authenticated",
     ("POST", "/api/topology/proposals"): "authenticated",
     ("GET", "/api/live"): "authenticated",
+    ("GET", "/api/live/chats"): "authenticated",
     ("GET", "/api/live/thread"): "authenticated",
     ("GET", "/api/live/stream"): "authenticated",
     ("POST", "/api/live/hosts"): "authenticated",
     ("GET", "/api/live/install"): "public",
     ("GET", "/api/live/bridge.py"): "public",
     ("POST", "/api/live/send"): "authenticated",
+    ("POST", "/api/live/cancel"): "authenticated",
+    ("POST", "/api/live/pin"): "authenticated",
     ("POST", "/api/live/publish"): "authenticated",
     ("GET", "/api/live/outbox"): "authenticated",
     ("POST", "/api/live/outbox/ack"): "authenticated",
@@ -536,9 +539,9 @@ def test_sensitive_endpoint_ip_limit(surface, method, path):
 
 
 def test_cold_assets_cannot_exhaust_email_signin(surface):
-    # A cold module graph has more reads than the default anonymous allowance.
-    assets = sorted(web.STATIC.glob("*.js"))[: ratelimit.ANONYMOUS.capacity]
-    assert len(assets) == ratelimit.ANONYMOUS.capacity
+    # A cold start (or a few of them) reads more assets than the default anonymous allowance.
+    files = sorted(p for p in web.STATIC.iterdir() if p.is_file())
+    assets = [files[n % len(files)] for n in range(ratelimit.ANONYMOUS.capacity)]
     for asset in assets:
         assert request(surface, "GET", "/app/" + asset.name)[0] == 200
     response = request(

@@ -85,7 +85,11 @@ def live_send(ctx, args):
         raise ToolError("no: this connection may not message agents (needs agents:send)")
     try:
         row = routes.send(
-            ctx.gateway, ctx.principal, str(args.get("thread") or ""), args.get("text")
+            ctx.gateway,
+            ctx.principal,
+            str(args.get("thread") or ""),
+            args.get("text"),
+            confirm_stale=args.get("confirm_stale") is True,
         )
     except Missing:
         raise ToolError("no: unknown thread; call live_status for ids") from None
@@ -143,7 +147,14 @@ register(
         description="Send a message into an agent thread; a busy agent is steered, an idle one starts a turn.",
         input_schema={
             "type": "object",
-            "properties": {"thread": _STRING, "text": _STRING},
+            "properties": {
+                "thread": _STRING,
+                "text": _STRING,
+                "confirm_stale": {
+                    "type": "boolean",
+                    "description": "Required true for a thread silent for 7 days or more.",
+                },
+            },
             "required": ["thread", "text"],
             "additionalProperties": False,
         },
