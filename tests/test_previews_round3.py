@@ -3,7 +3,6 @@
 import html
 import json
 import re
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -113,39 +112,3 @@ def test_full_storage_points_to_the_owners_available_delete_action(
         assert "workspace owner" in words and "Delete files" in words and "on its card" in words
         assert "not available yet" not in words
         assert ("does not free space" in words) == (reason == "workspace_space_full")
-
-
-def rendered_rows():
-    script = """
-import {cardPreviewsHTML} from './commonplace/web/static/cardpreviews.js';
-const preview = {id:'pv_0123456789abcdef', name:'Report', state:'ready', revision:1,
-  reason:'published', reason_text:'Ready.', size_bytes:2048, url:'/p/pv_0123456789abcdef/'};
-const found = {previews:[preview], can_delete:true};
-console.log(JSON.stringify({owner:cardPreviewsHTML(found),
-  confirm:cardPreviewsHTML(found, preview.id),
-  member:cardPreviewsHTML({...found,can_delete:false})}));
-"""
-    result = subprocess.run(
-        ["node", "--input-type=module", "-e", script], cwd=ROOT, capture_output=True, text=True
-    )
-    assert result.returncode == 0, result.stderr
-    return json.loads(result.stdout)
-
-
-def test_rows_show_size_and_honest_containment_words():
-    markup = rendered_rows()["owner"]
-    assert "2 KiB" in markup, "show the size before an owner has to start deleting"
-    assert "inside a viewer" in markup and "cannot move the viewer" in markup
-    assert "no network requests" not in markup
-    assert "Open only previews from people you trust" in markup
-
-
-def test_delete_confirmation_names_the_question_for_assistive_technology():
-    rows = rendered_rows()
-    assert 'aria-label="Delete files' in rows["owner"]
-    assert "data-preview-delete=" not in rows["member"]
-    button = re.search(r"<button[^>]+data-preview-delete-confirm[^>]+>", rows["confirm"])[0]
-    described = re.search(r'aria-describedby="([^"]+)"', button)
-    assert described, "the confirmation question must be associated with Delete files"
-    assert f'id="{described[1]}"' in rows["confirm"]
-    assert "this cannot be undone" in rows["confirm"]

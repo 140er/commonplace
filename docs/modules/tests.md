@@ -149,6 +149,8 @@
 
   - `tests/test_fact_readers_import_graph.py` runs a fresh interpreter over the fact read and search path and asserts `commonplace.rules` is never loaded, scans the three fact readers for any `commonplace` import, and pins the shared read deadline.
 
+  - Phase 4 of the rewrite (16 Dec 2026) removed the tests that only covered the old frontend: 363 test files (the node harnesses `tests/*.mjs`, the `*_browser.py` browser files except `test_chat_app_browser.py`, the `cold_*` helpers, the `workbench_e2e` browser run, the topology harness pages and every Python test that read, bundled or rendered `commonplace/web/static`), and the UI-only tests inside 60 edited files. Backend and security assertions were kept; the static-asset rate-limit tests now fetch the files of `web/ui/`.
+
 - **Promises:**
   - Project model and escalation regressions run through `tests/test_projects_escalation.py`, `tests/test_projects_escalation_unit.py`, `tests/projects_view.mjs` and the real-browser `tests/workbench_e2e/test_project_models.py`.
 

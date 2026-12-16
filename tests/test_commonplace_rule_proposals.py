@@ -1,9 +1,5 @@
 """Fresh workspace agents propose shared rules without acquiring owner authority."""
 
-import json
-import shutil
-import subprocess
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -258,42 +254,3 @@ def test_invalid_targets_and_forged_proposers_are_rejected(hub, fresh):
     personal = fresh.owner.list_rules()["rules"][0]
     assert personal["agent"] == fresh.writer.principal.actor
     assert fresh.writer.rules_publish([rule()], agent="self")["rules"] == [personal]
-
-
-def test_shared_proposal_ui_shows_target_proposer_and_one_click_accept():
-    node = shutil.which("node")
-    if not node:
-        pytest.skip("node is needed for the Rules render check")
-    static = Path(__file__).parents[1] / "commonplace" / "web" / "static"
-    script = """
-import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-const staticDir = STATIC_DIR;
-const data = source => `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
-const api = data(await readFile(`${staticDir}/api.js`, 'utf8'));
-const source = (await readFile(`${staticDir}/rules.js`, 'utf8')).replace('"./api.js"', `"${api}"`);
-const { rulesView, rulesHandlers } = await import(data(source));
-const rule = { id: 1, agent: '*', key: 'shared', text: 'Full original. Second sentence.',
-  summary: 'Compact display.', agent_text_by: 'conn:<writer>', kind: 'instruction',
-  scope: 'global', status: 'proposed', source: 'agent', version: 1 };
-const payload = { rules: [rule], waiting: 1, waiting_by_agent: { '*': 1 } };
-const html = rulesView(payload);
-assert.ok(html.includes('Applies to<select name="agent"><option value="*">All agents'));
-assert.ok(html.includes('data-rule-agent="*"'));
-assert.ok(html.includes('Proposed by &lt;writer&gt;') && !html.includes('conn:<writer>'));
-assert.ok(html.includes('data-rule-action="accept" >Accept for all agents</button>'));
-assert.ok(!html.includes('data-rule-action="accept-all"'));
-assert.ok(html.includes('Compact display.') && html.includes('Full original. Second sentence.'));
-assert.ok(html.includes('data-rule-full hidden') && html.includes('aria-expanded="false"'));
-const readonly = rulesView(payload, { owner: false });
-assert.ok(!readonly.includes('data-rule-action="accept"') && !readonly.includes('Proposed by'));
-const handlers = {}, requests = [];
-const root = { addEventListener: (name, fn) => { handlers[name] = fn; }, querySelector: () => null };
-const ui = rulesHandlers(root, async (...request) => requests.push(request), async () => {}, assert.fail);
-ui.update(payload);
-const row = { dataset: { ruleId: '1', version: '1' }, querySelectorAll: () => [] };
-const button = { dataset: { ruleAction: 'accept' }, closest: key => key === '[data-rule-id]' ? row : null };
-await handlers.click({ target: { closest: () => button } });
-assert.deepEqual(requests, [['/api/rules/1/action', { method: 'POST', body: { action: 'accept', version: 1 } }]]);
-""".replace("STATIC_DIR", json.dumps(str(static)))
-    subprocess.run([node, "--input-type=module", "-e", script], check=True, timeout=10)

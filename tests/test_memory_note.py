@@ -1,8 +1,5 @@
 """Standalone notes use the existing Memory route and its real storage policy."""
 
-import subprocess
-from pathlib import Path
-
 import pytest
 
 from tests._commonplace_helpers import hub_fixture  # noqa: F401
@@ -20,16 +17,6 @@ def test_mcp_memory_save_under_limit_keeps_text_and_response_unchanged(hub):
     status, memory = _http(hub, token, f"/api/memory/{memory_id}")
     assert status == 200 and memory["text"].encode() == text.encode()
     assert memory["theme"] == "shared" and memory["topic"] == "general"
-
-
-def test_note_composer_harness():
-    result = subprocess.run(
-        ["node", "--test", str(Path(__file__).with_name("memory_note.mjs"))],
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_note_choices_default_and_verbatim_search(hub):

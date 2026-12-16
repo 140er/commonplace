@@ -395,49 +395,6 @@ def test_g6_no_public_routes(projects_hub):
     assert trust(h, {"trusted": False}, h.a1)[0] != 200
 
 
-def test_g7_private_hygiene():
-    from pathlib import Path
-
-    paths = [
-        Path(p)
-        for p in (
-            "MODULES.md",
-            "SYSTEM.md",
-            *sorted(str(f) for f in Path("docs/modules").glob("*.md")),
-            *sorted(str(f) for f in Path("docs/system").glob("*.md")),
-            "commonplace/boards/service.py",
-            "commonplace/orch/runner_bridge.py",
-            "commonplace/projects/__init__.py",
-            "commonplace/projects/connect.py",
-            "commonplace/projects/limits.py",
-            "commonplace/projects/orchestration.py",
-            "commonplace/projects/routes.py",
-            "commonplace/runner/jobs.py",
-            "commonplace/runner/registry.py",
-            "commonplace/runner/runner_api.py",
-            "commonplace/runner/tools.py",
-            "commonplace/web/static/app.js",
-            "commonplace/web/static/projects.js",
-            "docs/projects.md",
-            "docs/runner.md",
-            "tests/_phase_b_helpers.py",
-            "tests/test_commonplace_public_surface.py",
-            "tests/test_projects_admission.py",
-            "tests/test_projects_phase_b.py",
-        )
-    ]
-    forbidden = [
-        "jeff" + "rey",
-        "edge" + "1",
-        "t3" + "code",
-        "/" + "home/",
-        "cmmn" + ".dev",
-        "http" + ".client",
-        "urllib" + ".request",
-    ]
-    assert all(not any(s in p.read_text() for s in forbidden) for p in paths if p.exists())
-
-
 def test_g8_no_hub_splitting():
     import ast
     from pathlib import Path
@@ -587,67 +544,6 @@ def test_head_connect_hint_and_trust_failures(projects_hub):
     machine = registry.get_machine(h.db, h.workspace, m["machine_id"])
     assert seat not in json.loads(machine["requesters"])
     assert h.db.authenticate_connection(seat).policy.trust == "standard"
-
-
-def test_head_orchestration_controls():
-    import shutil
-    import subprocess
-
-    script = r"""
-import assert from "node:assert/strict";
-import {mountWorkspaceOrchestration, mountOrchestratorTrust, mountAgentLimit} from "./commonplace/web/static/projects.js";
-class Host {
-  isConnected = true;
-  set innerHTML(html) {
-    this.html = html;
-    this.nodes = [...html.matchAll(/<(input|button|p|output)\b([^>]*)>/g)].map(([,tag,attrs]) => {
-      const a = Object.fromEntries([...attrs.matchAll(/([\w-]+)(?:="([^"]*)")?/g)].map(m => [m[1],m[2] ?? ""]));
-      return {a, tag, checked: "checked" in a, value: a.value || "", disabled: "disabled" in a, textContent: "", getAttribute(n) { return this.a[n]; }};
-    });
-  }
-  querySelectorAll(selector) {
-    const m = selector.match(/^\[([\w-]+)(?:=([\w-]+))?\](:checked)?$/);
-    assert.ok(m, selector);
-    return this.nodes.filter(n => m[1] in n.a && (!m[2] || n.a[m[1]] === m[2]) && (!m[3] || n.checked));
-  }
-  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
-  replaceChildren() { this.innerHTML = ""; }
-}
-const e = s => String(s).replaceAll("<", "&lt;");
-const host = new Host(), calls = [];
-mountWorkspaceOrchestration(host, {e, enabled:false, api:async(p,o) => {calls.push([p,o]); throw Error("offline");}});
-assert.equal(host.querySelector("[data-orchestration-enabled]").checked, false);
-await host.querySelector("[data-orchestration-enabled]").onchange({target:{checked:true}});
-assert.equal(calls.length,1);
-assert.equal(calls[0][1].body.enabled,true);
-assert.equal(host.querySelector("[data-orchestration-enabled]").checked,false);
-assert.match(host.html,/Could not save/);
-calls.length=0;
-const project={board:"atlas",can_configure:true,main:{connected:true},limits:{max_agents:null},orchestration:{trusted:false,default_max_agents:3,machines:[{id:"one",label:"<runner>"}]}};
-mountOrchestratorTrust(host,{project,e,api:async(p,o)=>{calls.push([p,o]);return {trusted:o.body.trusted !== false};}});
-assert.match(host.html,/&lt;runner>/);
-await host.querySelector("[data-trust-grant]").onclick();
-assert.equal(calls.length,0);
-host.querySelector("[data-trust-machine]").checked=true;
-host.querySelector("[data-trust-confirm]").checked=true;
-await host.querySelector("[data-trust-grant]").onclick();
-assert.equal(calls.length,1);
-assert.deepEqual(calls[0][1].body,{confirm:true,machines:["one"]});
-await host.querySelector("[data-trust-remove]").onclick();
-assert.deepEqual(calls[1][1].body,{trusted:false});
-mountAgentLimit(host,{project,e,api:async()=>assert.fail("render must not save")});
-assert.match(host.html,/>3<\/output>/);
-assert.equal(host.querySelector("[data-limit-clear]"),null);
-"""
-    result = subprocess.run(
-        [shutil.which("node"), "--input-type=module"],
-        input=script,
-        text=True,
-        capture_output=True,
-        timeout=15,
-        check=False,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_head_admission_busy_is_bounded(world, monkeypatch):

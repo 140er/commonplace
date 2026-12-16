@@ -1,6 +1,6 @@
 ## live
 
-- **Paths:** `commonplace/live/`, `tests/test_live.py`, `tests/test_live_bridge.py`, `tests/test_live_chats.py`, `tests/deck_live.mjs`, `tests/test_deck_live_js.py`, `commonplace/web/static/deck-live.js`, `commonplace/web/static/deck-live.css`, `docs/live.md`
+- **Paths:** `commonplace/live/`, `tests/test_live.py`, `tests/test_live_bridge.py`, `tests/test_live_chats.py`, `docs/live.md`
 - **Owns:**
 
   - The chat list for the rewrite (16 Dec 2026): `GET /api/live/chats` (views all, orchestrators, archived; search over title, project, host, model and last line; pages of 50; the threads asking for the owner, pinned or running on top), `POST /api/live/pin`, `POST /api/live/cancel`, phone notifications for `NEEDS-JEFFREY:` and `DONE:` (`notify.py`, through the owner's phone subscription, no thread words), and the `fetch` outbox kind that asks a bridge for an old thread's history.
@@ -12,6 +12,8 @@
   - One-click host pairing (`pairing.py`): `POST /api/live/hosts` (signed-in owner) returns a one-time `curl … | sh` command; `GET /api/live/install?code=` (public, the code is the credential, 10 minutes, once) mints the host's bridge connection and answers the install script; `GET /api/live/bridge.py` serves the bridge program. Table `live_pairings` in the control database stores code hashes only.
 
   - The `#/live` page (`deck-live.js`, `deck-live.css`): hosts and threads with live status, a thread's timeline and the composer, fed by one SSE stream.
+
+  - Phase 4 of the rewrite (16 Dec 2026): the old `#/live` page files (`deck-live.js`, `deck-live.css`) and their tests were removed; the chat list in `web/ui/` replaces them.
 
 - **Promises:**
 

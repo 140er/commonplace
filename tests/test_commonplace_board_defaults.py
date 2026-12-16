@@ -385,20 +385,6 @@ def test_inbox_memory_links_renew_only_the_held_card(hub):
     assert not worker.task_show(created["number"])["claim_expired"]
 
 
-def test_board_default_ui_routes_and_forms():
-    import shutil
-    import subprocess
-
-    node = shutil.which("node")
-    if not node:
-        pytest.skip("node is needed for board UI checks")
-    subprocess.run(
-        [node, str(Path(__file__).with_name("commonplace_board_defaults_render.mjs"))],
-        check=True,
-        timeout=10,
-    )
-
-
 def test_restricted_origin_stays_private_to_its_creator_until_owner_release(hub):
     token = hub.token(
         "inbox-creator",

@@ -1,43 +1,10 @@
 """Coworker config review controls and gateway authority."""
 
-import shutil
-import subprocess
-from pathlib import Path
-
 import pytest
 
 from commonplace import sessions
 from tests._commonplace_helpers import hub_fixture  # noqa: F401
 from tests.test_orch_surfaces import BOARD, env as env
-
-
-@pytest.mark.parametrize(
-    "case",
-    [
-        "reject",
-        "cancel",
-        "member",
-        "failure",
-        "busy",
-        "stale",
-        "escape",
-        "first",
-        "refresh_failure",
-        "deck_names",
-        "deck_unknown",
-        "deck_wrap",
-        "deck_escape",
-        "classic_bytes",
-    ],
-)
-def test_config_review_controls(case):
-    result = subprocess.run(
-        [shutil.which("node"), str(Path(__file__).with_name("project_config_review.mjs")), case],
-        capture_output=True,
-        text=True,
-        timeout=15,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_owner_rejection_is_final_and_audited(env):

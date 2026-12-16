@@ -1,6 +1,6 @@
 # Live agents
 
-The **Live** page (`#/live`) shows every agent thread on your machines as it runs: status,
+The chat list of the app (`#/`) shows every agent thread on your machines as it runs: status,
 messages and tool calls stream in without a refresh, and you can type into any T3 thread.
 Agents see the same through MCP, and they all share one memory.
 

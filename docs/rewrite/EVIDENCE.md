@@ -46,7 +46,7 @@ Uitkomst: `systemctl --user is-active commonplace-sync` geeft `active`.
 De bridge vraagt die `shell` van 13,8 MB elke seconde op (`POLL_S = 1`); fase 1 moet dat begrenzen.
 
 Waar "Choose a model" nu verschijnt: `commonplace/web/static/ready-to-start.js` (startlijst) en
-`commonplace/web/static/projects.js` (projectchat, front-agent). Beide horen bij de oude frontend (fase 4).
+`commonplace/web/static/projects.js` (projectchat, front-agent). Beide zijn met de oude frontend verwijderd (fase 4 gedaan).
 
 ### Gevonden en meteen gefixt
 

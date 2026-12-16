@@ -7,6 +7,8 @@
   - Skill bundles: `SKILL.md` plus up to 20 small UTF-8 helper files, stored verbatim by content hash and never run.
   - Shares: the owner serves a skill to the whole workspace or to one project, and revokes it.
 
+  - Phase 4 of the rewrite (16 Dec 2026) points the skill deck preview page at `/app/app.css` and the icon in `web/ui/`; its `skill-deck.js` and `skill-deck.css` moved to `commonplace/web/ui/`.
+
 - **Promises:**
 
   - Skills are versioned; only the owner publishes them; reads follow the caller's scopes.

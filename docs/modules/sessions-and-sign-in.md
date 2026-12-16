@@ -7,6 +7,8 @@
 
   - Web sign-in links and cookies, startup context reads, email challenges, outgoing mail, OAuth for MCP clients and provider sign-in.
 
+  - Phase 4 of the rewrite (16 Dec 2026) points the email sign-in confirmation page at `/app/app.css` and `/app/icon.svg`; the old `ui.css` and brand logo no longer exist.
+
 - **Promises:**
 
   - OAuth authentication strips loaded private/admin scope when current workspace membership is not exactly owner, independently of token scope narrowing.

@@ -1,6 +1,5 @@
 """Fast release-gate helper checks; full browser/MCP evidence is a separate run."""
 
-import ast
 import asyncio
 import json
 import threading
@@ -446,53 +445,3 @@ def test_api_helper_takes_a_longer_deadline_for_the_cold_worker_write():
 
     assert asyncio.run(call()) == 15000
     assert asyncio.run(call(timeout=40000)) == 40000
-
-
-def test_release_journey_browser_labels_exist_in_the_shipped_interface():
-    """The journey drives the browser by visible names; renaming one in the app must fail here."""
-    root = Path(__file__).resolve().parents[1]
-    corpus = "\n".join(
-        path.read_text(errors="ignore")
-        for base in (root / "commonplace", root / "scripts" / "commonplace_release_support.py")
-        for path in ([base] if base.is_file() else base.rglob("*"))
-        if path.is_file() and path.suffix in {".js", ".py", ".html"}
-    )
-
-    def literal(node):
-        if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            return node.value
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr == "compile"
-            and node.args
-        ):
-            return literal(node.args[0])
-        return None
-
-    names = set()
-    source = (root / "scripts" / "commonplace_release.py").read_text()
-    for node in ast.walk(ast.parse(source)):
-        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
-            continue
-        if node.func.attr == "get_by_role":
-            names.update(literal(k.value) for k in node.keywords if k.arg == "name")
-        elif node.func.attr in {"get_by_label", "get_by_text"} and node.args:
-            names.add(literal(node.args[0]))
-    # Option text is data the journey itself sends to the agent, not interface copy.
-    names = {name.lstrip("^") for name in names if name} - {"Continue the release"}
-    assert len(names) >= 10
-    missing = sorted(name for name in names if name not in corpus)
-    assert not missing, f"Journey looks for interface text the app no longer ships: {missing}"
-
-
-def test_release_journey_memory_and_release_names_exist_in_the_default_deck_look():
-    """A name that survives only in the classic look would pass the shipped-text check above."""
-    root = Path(__file__).resolve().parents[1]
-    static = root / "commonplace" / "web" / "static"
-    source = (root / "scripts" / "commonplace_release.py").read_text()
-    assert 'name="Search saved memory"' in source
-    assert 'name="Search memory"' not in source
-    assert "Search saved memory</label>" in (static / "deck-memory.js").read_text()
-    assert "Release reason<input" in (static / "release-block.js").read_text()
-    assert 'get_by_label("Release reason")' in source

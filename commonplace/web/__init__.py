@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gzip
+import hashlib
 import logging
 import mimetypes
 import re
@@ -134,9 +135,11 @@ def _gzip_asset(body, tag):
     return packed
 
 
-def _asset_response(h, body, mime, *, policy=None):
-    from .assets import etag
+def etag(body):
+    return '"' + hashlib.sha256(body).hexdigest() + '"'
 
+
+def _asset_response(h, body, mime, *, policy=None):
     tag = etag(body)
     # Long caching is safe only when a filename carries this content's hash.
     fingerprint = re.search(r"[.-]([0-9a-f]{8,64})\.", urlsplit(h.path).path)

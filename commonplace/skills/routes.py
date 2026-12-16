@@ -103,12 +103,11 @@ def preview_html(deck):
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>{escape(deck["title"])} · Commonplace skills</title>
 <link rel="stylesheet" href="/app/app.css">
-<link rel="stylesheet" href="/app/ui.css">
 <link rel="stylesheet" href="/app/skill-deck.css">
 <script src="/app/skill-deck.js" defer></script></head>
 <body class="skill-deck" data-deck="{escape(deck["id"])}"><header>
 <a class="brand-home" href="/app/" aria-label="Commonplace">
-<img class="brand-v2" src="/app/brand/logo-small-dark.svg" alt="Commonplace"></a>
+<img class="brand-v2" src="/app/icon.svg" alt="Commonplace"></a>
 <a href="/skills/decks/{escape(deck["id"])}/guide">Sharing guide</a></header>
 <main><h1>{escape(deck["title"])}</h1><div class="layout"><section aria-label="Deck content">
 <h2>Guide</h2><pre><code>{escape(deck["guide"])}</code></pre>{skills}<section><h2>Report this deck</h2><form id="report"><label for="reason">Hidden instructions or other concern</label>

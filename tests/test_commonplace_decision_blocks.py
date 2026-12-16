@@ -1,9 +1,5 @@
 """Structured decision blocks: an ask carries labelled options with detail and a preview."""
 
-import shutil
-import subprocess
-from pathlib import Path
-
 import pytest
 
 from commonplace.boards import decision_blocks
@@ -20,7 +16,6 @@ from tests.test_commonplace_boards import api, env as env_fixture, mcp
 fresh = fresh_fixture
 env = env_fixture
 
-HARNESS = Path(__file__).with_name("commonplace_decision_blocks.mjs")
 BLOCKS = [
     {
         "label": "Compact header",
@@ -184,12 +179,3 @@ def test_mcp_ask_accepts_blocks_and_rest_decide_answers(hub, env):
         options=[{"label": "A", "image": "x"}, "B"],
     )
     assert not ok and output.startswith("no: ")
-
-
-@pytest.mark.parametrize("case", ["render", "plain", "escape", "answer", "stale"])
-def test_decision_blocks_ui(case):
-    assert shutil.which("node") is not None
-    result = subprocess.run(
-        ["node", str(HARNESS), case], capture_output=True, text=True, timeout=20
-    )
-    assert result.returncode == 0, result.stdout + result.stderr

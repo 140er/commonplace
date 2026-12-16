@@ -600,13 +600,6 @@ def test_installed_moonshine_model_exposes_weight_loader():
     )
 
 
-def test_static_worklet_uses_existing_csp(app):
-    status, headers, body = request(app[0], "/app/voice-worklet.js")
-    assert status == 200 and headers["Content-Type"].startswith("text/javascript")
-    assert "script-src 'self'" in headers["Content-Security-Policy"]
-    assert b'registerProcessor("commonplace-voice"' in body
-
-
 def test_real_loaders_use_fixed_local_models_and_no_global_ort_patch(monkeypatch, caplog):
     import sys
 

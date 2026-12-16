@@ -1,9 +1,6 @@
 """Voice digest wording, shared queue semantics, scopes and both transports."""
 
 import json
-import shutil
-import subprocess
-from pathlib import Path
 from xml.etree import ElementTree
 
 import pytest
@@ -165,11 +162,3 @@ def test_ssml_endpoint_does_not_execute_title_markup(hub, env):  # noqa: F811
         root = ElementTree.fromstring(encoded)
         assert status == 200 and root.tag == "speak" and list(root) == []
         assert root.text == f"One thing needs you.\n{title} on work."
-
-
-def test_speech_lifecycle():
-    node = shutil.which("node")
-    if not node:
-        pytest.skip("node is needed for browser speech controller checks")
-    script = Path(__file__).with_name("commonplace_digest_speech.mjs")
-    subprocess.run([node, str(script)], check=True, timeout=10)

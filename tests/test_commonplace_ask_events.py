@@ -11,7 +11,6 @@ from commonplace import boards, sessions
 from commonplace.boards.service import BoardService, VersionClash
 from commonplace.boards.store import BoardStore
 from commonplace.extensions import ToolContext
-from commonplace.web import STATIC
 from tests._commonplace_helpers import (
     REVIEW_CONTEXT,
     REVIEW_OPTIONS,
@@ -149,16 +148,6 @@ def test_existing_event_logs_gain_the_options_column(tmp_path):
     conn.close()
 
 
-def test_app_renders_asks_inline_with_one_live_place():
-    app = (Path(STATIC) / "app.js").read_text()
-    # The card panel still renders the open ask through conversation(); since the
-    # #220 visual round it filters the log to the ask waiting on this person (m10).
-    assert "function askCard(card, ask" in app and "${conversation(" in app
-    # The panel header no longer repeats the open ask: the conversation holds it.
-    assert '<p class="stamp">${e(actor(card.return_to))}</p>' not in app
-    assert 'data-ask="${card.number}"' in app
-
-
 def test_a_stale_decide_never_answers_a_newer_ask(owner, agent):
     first = reasked(owner, agent)
     with pytest.raises(VersionClash) as clash:
@@ -205,19 +194,6 @@ def test_mcp_agent_cannot_relay_a_person_decision(hub, owner, agent):
     assert response["result"].get("isError"), response
     assert "only a signed-in workspace owner" in response["result"]["content"][0]["text"]
     assert owner.task_show(created["number"])["status"] == "review"
-
-
-def test_app_sends_the_rendered_version_and_keeps_one_live_place():
-    app = (Path(STATIC) / "app.js").read_text()
-    assert 'data-version="${e(card.version)}"' in app
-    assert "body: { ...payload, version }" in app
-    # Needs me draws its own choices and sends them to the decide route with the rendered version.
-    # It never reuses the shell's decide buttons, so one click answers once.
-    needs = (Path(STATIC) / "needs.js").read_text()
-    assert "homeView(" not in app and "decision(card)" not in app
-    assert 'data-action="decide"' not in needs
-    assert "/decide`" in needs and "version: card.version" in needs
-    assert 'data-action="decide"' not in (Path(STATIC) / "home.js").read_text()
 
 
 def test_a_repeat_decide_with_the_old_version_returns_409(hub, owner, agent):

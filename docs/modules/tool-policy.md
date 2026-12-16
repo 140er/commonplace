@@ -1,6 +1,6 @@
 ## tool-policy
 
-- **Paths:** `commonplace/tool_policy/`, `commonplace/web/static/tool-policy.js`, `tests/test_commonplace_tool_policy.py`, `tests/tool_policy_view.mjs`
+- **Paths:** `commonplace/tool_policy/`, `tests/test_commonplace_tool_policy.py`
 - **Owns:**
 
   - The per-workspace tool policy: the owner sets each tool action (every MemPalace tool the gateway serves and every gateway tool, by name) to Allowed, Ask first or Off, in the control database (`tool_policy`), through `/api/tool-policy` and the Tool policy section of Settings.
@@ -8,6 +8,8 @@
   - The check of one tool call (`gate.check_call`), called once from the gateway's dispatch point after the connection's own policy, and the same check for a connection's REST form of an action (`gate.rest_refusal`).
 
   - Ask-first requests (`tool_approvals`): one row per request, bound to the workspace, the connection id, the action and a SHA-256 digest of the canonical arguments, with the review card that asks the owner.
+
+  - Phase 4 of the rewrite (16 Dec 2026): the tool policy section of the old Settings page and its view test were removed.
 
 - **Promises:**
 

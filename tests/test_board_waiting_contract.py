@@ -1,7 +1,6 @@
 """Waiting explanations stay aligned with selection, counts and read authority."""
 
 import json
-import subprocess
 from collections import Counter
 
 import pytest
@@ -148,15 +147,3 @@ def test_take_next_keeps_default_order_and_existing_holder(hub, enabled):
     assert status == 200 and picked["number"] == first
     assert claim(w, first)[1]["number"] == first
     assert take(w)[1]["number"] == second
-
-
-def test_node_summary_is_the_server_line_in_board_and_agent_header():
-    result = subprocess.run(
-        ["node", "tests/board_waiting_summary.mjs"], capture_output=True, text=True, check=True
-    )
-    shown = json.loads(result.stdout)
-    assert shown["board"] is True and shown["header"] is True
-    assert shown["escaped"] is True and shown["absent"] is True
-    assert shown["taskCopy"] is True
-    assert shown["working"] == ["worker (connected app) is working on it"]
-    assert shown["workingTimed"] == ["worker (connected app) is working on it · 2m ago"]

@@ -5,6 +5,8 @@
 
   - Maintenance and release scripts, review tooling, evaluation scripts and benchmarks.
 
+  - Phase 4 of the rewrite (16 Dec 2026) deleted `scripts/web-build/`, the bundler of the old frontend.
+
 - **Promises:**
 
   - Release email login waits for the accessible signed-in Board region (new signup) or the signed-in shell (return login) after identity checks; step failure details retain exception messages through the shared credential redactor.

@@ -3,8 +3,6 @@
 import json
 import logging
 import re
-import shutil
-import subprocess
 from http.client import HTTPConnection
 from pathlib import Path
 from types import SimpleNamespace
@@ -354,43 +352,3 @@ def test_explicit_wing_scope_does_not_read_other_workspace_wings(hub, fresh):
         )
     finally:
         hub.gateway.call_memory_tool = original
-
-
-def test_client_configs_use_the_native_bearer_formats():
-    node = shutil.which("node")
-    if node is None:
-        pytest.fail("Node is required to verify the shipped client config generator")
-    source = Path("commonplace/web/static/agents.js").read_text()
-    # Execute the actual generator without a DOM or browser.
-    start, end = source.index("export function clientConfig"), source.index("const destinations")
-    script = (
-        source[start:end].replace("export function", "function")
-        + '\nprocess.stdout.write(JSON.stringify(["claude-code", "codex", "cursor", "generic"].map(client => clientConfig(client, "https://cmmn.dev/mcp", "cmmn_EXAMPLE"))));'
-    )
-    result = subprocess.run(
-        [node, "--input-type=module", "-e", script],
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=5,
-    )
-    claude, codex, cursor, generic = json.loads(result.stdout)
-    assert json.loads(claude)["mcpServers"]["commonplace"] == {
-        "type": "http",
-        "url": "https://cmmn.dev/mcp",
-        "headers": {"Authorization": "Bearer cmmn_EXAMPLE"},
-    }
-    assert "type" not in json.loads(cursor)["mcpServers"]["commonplace"]
-    try:
-        import tomllib
-    except ImportError:
-        import tomli as tomllib
-    server = tomllib.loads(codex)["mcp_servers"]["commonplace"]
-    assert server == {
-        "url": "https://cmmn.dev/mcp",
-        "http_headers": {"Authorization": "Bearer cmmn_EXAMPLE"},
-    }
-    assert json.loads(generic) == {
-        "url": "https://cmmn.dev/mcp",
-        "headers": {"Authorization": "Bearer cmmn_EXAMPLE"},
-    }

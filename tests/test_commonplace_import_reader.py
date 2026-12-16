@@ -136,35 +136,6 @@ def has_words(value, text):
     )
 
 
-def test_r01_pat_consent(journey):
-    j = journey
-    reader = mint(j)
-    p = principal(j, reader["token"])
-    assert set(p.policy.scopes) == {"memory:read", "memory:write", READER}
-    assert p.policy.trust == "untrusted" and not p.policy.can_read_wing("private_chats")
-    assert reader["connection"]["import_read"] is True
-    for value in (None, False, "true", 1, [], {}):
-        j.serial += 1
-        data = {"name": f"plain-{j.serial}"}
-        if value is not None:
-            data["import_read"] = value
-        status, _, raw = j.request("/api/connections", "POST", owner=j.owner, data=data)
-        if value is None or value is False:
-            assert status == 201
-            assert READER not in principal(j, json.loads(raw)["token"]).policy.scopes
-        else:
-            assert status == 400
-    writer = j.pat()
-    assert READER not in principal(j, writer["token"]).policy.scopes
-    source = (Path(__file__).parents[1] / "commonplace/web/static/agents.js").read_text()
-    assert COPY in source
-    assert re.search(r'type="checkbox" name="import_read"[^>]*>', source)
-    assert not re.search(r'name="import_read"[^>]*checked', source)
-    assert 'data.import_read = form.elements.namedItem("import_read").checked' in source
-    assert "form.reset()" in source
-    assert "Imported history: allowed" in source
-
-
 def test_r02_oauth_consent(journey):
     j = journey
     cid = j.register()["client_id"]

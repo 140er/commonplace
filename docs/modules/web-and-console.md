@@ -64,6 +64,8 @@
 
   - Settings mounts the owner-only Tool policy section (`tool-policy.js`) after Scheduled prompts; the section removes itself for anyone the route refuses.
 
+  - Phase 4 of the rewrite (16 Dec 2026) removed the old web frontend: all of `commonplace/web/static/` (179 files: the board, bots, compute, decide, budgets, console, rules, deck, admin, memory and project-chat pages, their styles, fonts and brand files) and its bundler. `commonplace/web/ui/` is the only app served as `/app/*`. `web/assets.py` is gone: its module graph, route preload and boot guard served only the old pages, and `etag` now lives in `web/__init__.py`. The invite join page and the skill deck preview keep their small scripts (`join.js`, `skill-deck.js`, `skill-deck.css`), now in `web/ui/`; the server-rendered sign-in confirmation, join and skill pages link only `/app/app.css`.
+
 - **Promises:**
   - After sign-in the chat list is the first screen; no screen asks for or names a missing model. A chat shows its own model as a label only.
 

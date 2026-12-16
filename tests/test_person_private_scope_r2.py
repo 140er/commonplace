@@ -2,8 +2,6 @@
 
 # ruff: noqa: F811
 import json
-import subprocess
-from pathlib import Path
 
 import pytest
 
@@ -143,32 +141,6 @@ def test_private_save_link_error_includes_unreadable_notice(world):
     assert status >= 400 and "not linked" in json.dumps(body)
     assert "Saved privately. You cannot read this note for now." in json.dumps(body), (
         "saved-but-not-linked note has no privacy notice"
-    )
-
-
-def test_poll_reset_refreshes_open_card_and_adopts_epoch():
-    script = Path("commonplace/web/static/app.js").read_text()
-    poll_source = script[
-        script.index("async function poll() {") : script.index(
-            'document.addEventListener("visibilitychange"', script.index("async function poll() {")
-        )
-    ]
-    harness = (
-        """
-const state={me:{},seq:99,eventEpoch:"old",base:"#/card/1",route:"#/card/1",pollFails:0};
-let polling=false,retryDelay=2000,called=[];
-const api=async url=>{called.push(url);return {reset:true,events:[],seq:2,epoch:"new"}};
-const refresh=async options=>{called.push(options);return true};
-const root={querySelector:()=>null}; const queueNoteOffline=()=>{}; const schedule=()=>{};
-"""
-        + poll_source
-        + """
-(async()=>{await poll();if(!called.some(x=>x && x.background===false)||state.seq!==2||state.eventEpoch!=="new"||!called[0].includes("epoch=old"))process.exit(1)})();
-"""
-    )
-    result = subprocess.run(["node", "-e", harness], capture_output=True, text=True)
-    assert result.returncode == 0, (
-        "reset did not refetch the open screen and adopt its epoch: " + result.stderr
     )
 
 
