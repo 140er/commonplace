@@ -3,9 +3,7 @@
 import json
 import logging
 import os
-import shutil
 import sqlite3
-import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -516,12 +514,3 @@ def test_cli_set_show_none_off_and_admin_audits(hub, monkeypatch, capsys):
     assert [e["reason"] for e in entries] == ["none", "paid", "free", "free"]
     assert all(e["user_id"] == hub.admin for e in entries)
     assert json.loads(entries[0]["target_ids"]) == [hub.admin]
-
-
-def test_plan_renders_free_paid_hidden_and_escaped():
-    node = shutil.which("node")
-    if not node:
-        pytest.skip("node is needed for the plan render check")
-    subprocess.run(
-        [node, str(Path(__file__).with_name("commonplace_plan_render.mjs"))], check=True, timeout=10
-    )

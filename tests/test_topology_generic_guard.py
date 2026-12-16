@@ -25,10 +25,6 @@ ROOT = Path(__file__).resolve().parent.parent
 
 SCANNED = (
     "commonplace/topology/*.py",
-    "commonplace/web/static/topology*",
-    "commonplace/web/static/map-*",
-    "commonplace/web/static/deck-compute.js",
-    "commonplace/web/static/compute.js",
     "docs/topology.md",
     "docs/modules/topology.md",
     "docs/modules/topology.d/*.md",
@@ -161,14 +157,10 @@ def test_the_scan_reaches_product_prompt_web_docs_and_tests():
         "commonplace/topology/discovery.py",  # the discovery prompt
         "commonplace/topology/collector.py",
         "commonplace/topology/proxy_adapters.py",
-        "commonplace/web/static/topology-map.js",
-        "commonplace/web/static/topology-detail.js",
-        "commonplace/web/static/map-discovery.js",
         "docs/topology.md",
         "docs/modules/topology.md",
         "tests/test_topology_discovery.py",
         "tests/test_topology_end_to_end.py",
-        "tests/topology_fixture.mjs",
     ):
         assert expected in names, expected
     assert len(names) > 40

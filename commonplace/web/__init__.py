@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gzip
+import hashlib
 import logging
 import mimetypes
 import re
@@ -16,7 +17,8 @@ from commonplace.http_util import log_failure, query, require_principal, send_js
 
 LOG = logging.getLogger(__name__)
 
-STATIC = Path(__file__).parent / "static"
+# The chat app (index.html, app.js, app.css, icons, manifest): no build step, no bundles.
+STATIC = Path(__file__).parent / "ui"
 CONNECTION_WINGS_TIMEOUT_S = 1.0
 CSP = (
     "default-src 'self'; script-src 'self'; style-src 'self'; "
@@ -60,11 +62,9 @@ def signin_recovery(h, state, status, headers=None):
     destination = "/app/" if state == "sent" else f"/app/?signin={state}"
     body = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{title} - Commonplace</title><link rel="stylesheet" href="/app/app.css">
-<link rel="stylesheet" href="/app/ui.css"><link rel="stylesheet" href="/app/workbench.css">
-<link rel="stylesheet" href="/app/signin-recovery.css"></head><body>
-<main class="signin-recovery"><a class="brand-home" href="/app/">Commonplace</a>
-<h1>{title}</h1><p role="status">{message}</p>
+<title>{title} - Commonplace</title><link rel="stylesheet" href="/app/app.css"></head><body>
+<main class="signin"><img class="logo" src="/app/icon.svg" alt=""><h1>{title}</h1>
+<p class="signin-msg" role="status">{message}</p>
 <a class="btn primary" href="{destination}">Retry</a>
 </main></body></html>""".encode()
     _response(h, status, body, "text/html; charset=utf-8", headers)
@@ -79,11 +79,6 @@ def _static(h):
         or any(part in ("..", ".") for part in relative.split("/"))
     ):
         _response(h, 404, b"Not found")
-        return
-    if relative == "route-preload.js":
-        from . import assets
-
-        _asset_response(h, assets.route_preload(STATIC), "text/javascript; charset=utf-8")
         return
     target = (STATIC / relative).resolve()
     if not target.is_relative_to(STATIC.resolve()):
@@ -101,16 +96,11 @@ def _static(h):
     mime = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
     if target.suffix == ".js":
         mime = "text/javascript"
+    elif target.suffix == ".webmanifest":
+        mime = "application/manifest+json"
     if mime.startswith("text/"):
         mime += "; charset=utf-8"
-    body = target.read_bytes()
-    policy = None
-    if target.name == "index.html":
-        from . import assets
-
-        body = assets.index(body, STATIC)
-        policy = assets.boot_policy(STATIC, CSP)
-    _asset_response(h, body, mime, policy=policy)
+    _asset_response(h, target.read_bytes(), mime)
 
 
 _COMPRESSIBLE = ("text/", "image/svg+xml", "application/json")
@@ -145,9 +135,11 @@ def _gzip_asset(body, tag):
     return packed
 
 
-def _asset_response(h, body, mime, *, policy=None):
-    from .assets import etag
+def etag(body):
+    return '"' + hashlib.sha256(body).hexdigest() + '"'
 
+
+def _asset_response(h, body, mime, *, policy=None):
     tag = etag(body)
     # Long caching is safe only when a filename carries this content's hash.
     fingerprint = re.search(r"[.-]([0-9a-f]{8,64})\.", urlsplit(h.path).path)

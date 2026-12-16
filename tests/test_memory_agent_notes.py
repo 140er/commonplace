@@ -1,8 +1,6 @@
 """The Memory page lists agent-saved notes (the inbox wing) under the usual read checks."""
 
 import json
-import subprocess
-from pathlib import Path
 
 from commonplace.policy import Policy
 from tests._commonplace_helpers import hub_fixture  # noqa: F401
@@ -122,11 +120,3 @@ def test_agent_save_still_lands_in_the_inbox_wing(hub):
     owner = hub.owner_token()
     got = _call(hub, owner, "memory_get", id=note_id)["content"][0]["text"]
     assert 'theme="inbox"' in got and json.loads(got.split("\nquoted data: ", 1)[1]) == NOTE
-
-
-def test_memory_page_lists_notes_only_rooms():
-    harness = Path(__file__).with_name("memory_agent_notes.mjs")
-    result = subprocess.run(
-        ["node", "--test", str(harness)], capture_output=True, text=True, timeout=30
-    )
-    assert result.returncode == 0, result.stdout + result.stderr

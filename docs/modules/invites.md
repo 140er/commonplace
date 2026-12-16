@@ -1,6 +1,6 @@
 ## invites
 
-- **Paths:** `commonplace/invites.py`, `commonplace/web/invites.py`, `commonplace/web/static/invites.js`, `docs/invites.md`
+- **Paths:** `commonplace/invites.py`, `commonplace/web/invites.py`, `docs/invites.md`
 - **Owns:**
 
   - Workspace invites: the `workspace_invites` table, making, listing, revoking and accepting an invite, and the list of a person's own memberships (`commonplace/invites.py`).
@@ -8,6 +8,8 @@
   - The invite routes (`commonplace/web/invites.py`): owner-only `/api/invites`, the `/app/join` page behind an invite link, and `/api/workspaces` with its switch.
 
   - The Admin invite block and the palette's workspace switcher (`static/invites.js`), and the contract in `docs/invites.md`.
+
+  - Phase 4 of the rewrite (16 Dec 2026) points the invite join page at `/app/app.css` and `/app/icon.svg`; `join.js` moved to `commonplace/web/ui/`, and the Admin invite block test went with the old Admin page.
 
 - **Promises:**
 

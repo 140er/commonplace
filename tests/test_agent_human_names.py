@@ -39,22 +39,6 @@ def test_name_client_and_parent_failures_name_the_rule(hub, fresh):
         assert "Invalid or duplicate" not in result["error"]
 
 
-def test_connection_name_input_and_submit_use_the_same_rule():
-    import re
-    import shutil
-    import subprocess
-    from pathlib import Path
-
-    result = subprocess.run(
-        [shutil.which("node"), str(Path(__file__).with_name("agent_human_names.mjs"))],
-        capture_output=True,
-        text=True,
-        timeout=15,
-    )
-    diagnostic = re.sub(r"data:text/javascript;base64,[A-Za-z0-9+/=]+", "<module>", result.stderr)
-    assert result.returncode == 0, result.stdout + diagnostic
-
-
 def test_legacy_connection_survives_display_name_migration(tmp_path):
     from commonplace.control_db import ControlDB
     from commonplace.policy import Policy

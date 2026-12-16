@@ -63,56 +63,6 @@ def test_wing_grant_refuses_private_and_unknown_wings(hub, fresh):
     assert principal.policy.read_wings == ("project_a",)
 
 
-def test_agents_screen_renders_and_saves_existing_read_access():
-    import shutil
-    import subprocess
-    from pathlib import Path
-
-    script = r"""
-import assert from "node:assert/strict";
-import { pathToFileURL } from "node:url";
-// The real file, so every module the agents screen imports resolves by itself.
-const agents = await import(pathToFileURL("commonplace/web/static/agents.js"));
-const connection = { id: "conn-one", name: "Agent <one>", auth: "pat", client: "codex", read_wings: ["project_a"] };
-const html = agents.agentsView({ connections: [connection], wings: ["project_a", "project_b"] });
-const pending = agents.agentsView({ connections: [connection], wings: null, wings_state: "loading" });
-assert.ok(pending.includes("Agent &lt;one&gt;"), "Unknown wings must preserve the agent list");
-assert.ok(!pending.includes('data-action="agent-wings"'), "Unknown wings must not offer a fabricated access list");
-assert.ok(html.includes('data-action="agent-wings"'), "Existing agents need a read access action");
-assert.ok(html.includes('value="project_b"'), "Owner must be able to pick a project wing");
-assert.match(html, /value="project_a"[^>]*checked/);
-assert.ok(html.includes("Agent &lt;one&gt;"));
-assert.ok(!agents.agentsView({ connections: [{ ...connection, revoked_at: "2026-01-01" }], wings: ["project_a"] }).includes('data-action="agent-wings"'));
-const list = {}, parent = { value: "" }, status = {};
-const access = { querySelectorAll: () => [{ value: "project_a" }, { value: "project_b" }] };
-const section = { dataset: {}, isConnected: true, querySelectorAll: () => [], querySelector: (selector) => selector === "[data-agent-list]" ? list : parent };
-const button = { dataset: { action: "agent-wings", agentId: "conn-one" }, closest: (selector) => selector === ".agents-settings" ? section : access };
-const requests = [];
-globalThis.fetch = async (path, options) => {
-  requests.push({ path, options });
-  return { ok: true, status: 200, json: async () => options.method === "PATCH" ? { connection: { ...connection, read_wings: ["project_a", "project_b"] } } : { connections: [{ ...connection, read_wings: ["project_a", "project_b"] }], wings: ["project_a", "project_b"] } };
-};
-await agents.agentAction(button);
-assert.equal(requests[0].path, "/api/connections/conn-one");
-assert.equal(requests[0].options.method, "PATCH");
-assert.deepEqual(JSON.parse(requests[0].options.body), { read_wings: ["project_a", "project_b"] });
-assert.ok(list.innerHTML.includes('value="project_b" checked'));
-assert.equal(section.dataset.busy, undefined);
-globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ connections: [connection], wings: null, wings_state: "loading" }) });
-await agents.agentAction(button);
-assert.ok(list.innerHTML.includes("Agent &lt;one&gt;"), "Mutation refresh also accepts unknown wings");
-assert.ok(!list.innerHTML.includes('data-action="agent-wings"'));
-"""
-    result = subprocess.run(
-        [shutil.which("node"), "--input-type=module", "-e", script],
-        cwd=Path(__file__).resolve().parents[1],
-        capture_output=True,
-        text=True,
-        timeout=20,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-
-
 def test_wing_update_preserves_other_authority_and_is_audited(hub, fresh):
     import json
 

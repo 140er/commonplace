@@ -31,6 +31,8 @@
 
   - Sharing foundation (card #462, slice S1, `docs/design/shared-team-bots.md`): `shares.py` holds the tables (`bot_shares`, `bot_threads`, `bot_reads`, `bot_access`, `bot_access_log`) and the columns the design adds (`bots.shared`, `access_version`, `frozen_at`; `thread_id`/`author_id` on messages; `owner_id` on memory; `user_id`/`thread_id` on work and forwards; `thread_id` on pending), `Reach`, `SharesMixin` (`reach`, `share`, `revoke`, `shares`, `access_get`, `access_set`, `access_log`, thread open/list/archive, `thread_post`, `thread_reply`, `thread_messages`) and the upgrade of an existing file. `errors.py` holds the store's errors and shared helpers; `store` still exports `Missing`, `Invalid`, `Limit`, `Conflict` and `stamp`. `sharing_setting.py` is the control-side switch `bot_sharing_settings` (off by default, owner-only, one audit row per change). No route or tool uses any of it yet.
 
+  - Phase 4 of the rewrite (16 Dec 2026): the old Bots page is no longer served and the test that read its script for the consent buttons is removed; the server consent route and its tests stay.
+
 - **Promises:**
 
   - A bot and its thread belong to one person; every store method takes the user id and answers `Missing` for another person's bot, so a foreign id looks like an unknown one (404).

@@ -24,13 +24,9 @@ HOOK = ROOT / "backup-hook.sh"
 
 def test_image_installs_repo_and_runs_as_nonroot():
     text = DOCKERFILE.read_text()
-    # Build tools stay in their stage; the runtime keeps the original Python base.
-    assert text.startswith("FROM node:22.14.0-bookworm-slim AS web-assets\n")
-    assert "\nFROM python:3.12-slim\n" in text
-    assert "COPY scripts/web-build/*.mjs ./scripts/web-build/\n" in text
-    assert "npm " not in text
-    assert "RUN node scripts/web-build/build.mjs\n" in text
-    assert "COPY --from=web-assets /build/commonplace/web/static/build/" in text
+    # No build stage: the web app ships as plain files, the runtime is the Python base.
+    assert text.startswith("FROM python:3.12-slim\n")
+    assert "node" not in text.lower() and "npm " not in text
     assert 'RUN pip install ".[commonplace]"\n' in text
     users = re.findall(r"^USER (.+)$", text, re.MULTILINE)
     assert users == ["10001:10001"]

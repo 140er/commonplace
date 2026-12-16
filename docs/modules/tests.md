@@ -149,6 +149,8 @@
 
   - `tests/test_fact_readers_import_graph.py` runs a fresh interpreter over the fact read and search path and asserts `commonplace.rules` is never loaded, scans the three fact readers for any `commonplace` import, and pins the shared read deadline.
 
+  - Phase 4 of the rewrite (16 Dec 2026), part 2: tests of old pages that the switch to `web/ui/` breaks are deleted, and 60 mixed tests keep only their API part. The other old-frontend tests (node harnesses, browser files) go with the old files in removal pull requests.
+
 - **Promises:**
   - Project model and escalation regressions run through `tests/test_projects_escalation.py`, `tests/test_projects_escalation_unit.py`, `tests/projects_view.mjs` and the real-browser `tests/workbench_e2e/test_project_models.py`.
 

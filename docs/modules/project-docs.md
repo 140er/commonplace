@@ -76,6 +76,8 @@
 
   - Fact-first ranking and union-where RFCs: a restricted caller's fact counts and seed ranking, and the vector-disabled Chroma fallback's candidate window, come from readable content only; the cost of exact readable statistics is a known limit.
 
+  - Phase 4 of the rewrite (16 Dec 2026): `docs/live.md` and `docs/rewrite/EVIDENCE.md` no longer describe the old Live page or the old frontend's model picker as current; the Capy art generator `scripts/capy_art.py` and its test left with the Deck (the source sprites in `design/capy-art/` stay).
+
 - **Promises:**
   - Project documentation and the project routes table describe the four model roles and the owner-only escalation rule.
 

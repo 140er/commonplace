@@ -917,16 +917,6 @@ def test_an_unreadable_image_is_an_attention_state_and_a_named_one(api):
     assert result["counts"]["attention"] == 1
 
 
-def test_the_overview_uses_the_words_of_the_workspaces_list():
-    from pathlib import Path
-
-    script = (
-        Path(overview.__file__).parents[1] / "web" / "static" / "compute-workspaces.js"
-    ).read_text()
-    for text in (overview.NOT_STARTED_NOTE, overview.NO_MACHINES_SENTENCE, overview.SAVED_LABEL):
-        assert text in script, text
-
-
 # round 2 of the #615 review
 
 

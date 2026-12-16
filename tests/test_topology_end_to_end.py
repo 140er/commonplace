@@ -9,8 +9,6 @@ to X" and "where is site Y hosted" from the two topology tools alone.
 """
 
 import json
-import re
-from pathlib import Path
 
 import pytest
 
@@ -25,20 +23,23 @@ from tests.test_topology_site_adapters import fake_resolver
 world = discovery_tests.world
 alpha, beta, HUB_URL = discovery_tests.alpha, discovery_tests.beta, discovery_tests.HUB_URL
 
-STATIC = Path(__file__).resolve().parent.parent / "commonplace" / "web" / "static"
 SITE = "app.example.com"
 CADDYFILE = f"{SITE} {{\n\treverse_proxy blog:3000\n}}\n"
 RECORDS = {SITE: DnsAnswer(addresses=("192.0.2.10",))}
 STATUSES = {"up", "degraded", "down", "unknown"}
 
 
+PATHS = {
+    "MAP_PATH": "/api/topology",
+    "NODE_PATH": "/api/topology/node",
+    "ROUTE_PATH": "/api/topology/route",
+    "DISCOVERY_PATH": "/api/topology/discovery",
+}
+
+
 def screen_path(constant):
-    """A path exactly as the screens' code spells it, so the test reads what the app reads."""
-    for name in ("topology-map.js", "topology-detail.js", "map-discovery.js"):
-        found = re.search(rf'export const {constant} = "([^"]+)"', (STATIC / name).read_text())
-        if found:
-            return found.group(1)
-    raise AssertionError(constant)
+    """The path of one topology read or action."""
+    return PATHS[constant]
 
 
 class Owner:
@@ -260,13 +261,6 @@ def test_from_a_clean_workspace_to_a_second_agent_answering_from_the_map(world):
     assert source["observer"] == {"kind": "runner", "id": machine}
     answers = json.dumps([to_beta, to_web1, to_inner, hosted, site, inner])
     assert "id_ed25519" not in answers and "IdentityFile" not in answers
-
-
-def test_the_screens_read_the_routes_this_test_reads():
-    assert screen_path("MAP_PATH") == "/api/topology"
-    assert screen_path("NODE_PATH") == "/api/topology/node"
-    assert screen_path("ROUTE_PATH") == "/api/topology/route"
-    assert screen_path("DISCOVERY_PATH") == "/api/topology/discovery"
 
 
 # ── The path needs its steps ──────────────────────────────────────────────

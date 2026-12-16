@@ -1,8 +1,5 @@
 """A card waiting for release stays in the owner's Today, with its creator and trust on the card (#663)."""
 
-import subprocess
-from pathlib import Path
-
 import pytest
 
 from commonplace import sessions
@@ -68,13 +65,3 @@ def test_card_read_names_the_creator_and_trust(fresh, trust):
     shown = fresh.owner.task_show(number)
     assert shown["awaiting_release"] is True
     assert shown["creator"] == {"name": "restricted", "trust": trust, "inbox_only": True}
-
-
-def test_release_block_in_the_card_and_in_today():
-    result = subprocess.run(
-        ["node", "--test", str(Path(__file__).with_name("release_block.mjs"))],
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr

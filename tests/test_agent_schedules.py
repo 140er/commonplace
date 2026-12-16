@@ -4,11 +4,8 @@ Delivery is the ordinary board wake path: an owner-authored message on the board
 coordinates. The clock is a plain float the tests move; the worker never sleeps here.
 """
 
-import shutil
-import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from pathlib import Path
 
 import pytest
 
@@ -310,12 +307,3 @@ def test_delivery_stops_when_the_creator_is_no_longer_an_owner_or_agent_is_revok
         conn.execute("UPDATE connections SET revoked_at='2026-11-11T00:00:00Z' WHERE id=?", (h.a1,))
     run(h, clock, 31)
     assert posted(h) == [] and store.get(h.db, h.workspace, made["id"])["last_code"] == "agent_gone"
-
-
-def test_view_rendering_in_the_app_module():
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("node is not installed")
-    harness = Path(__file__).with_name("agent_schedules_view.mjs")
-    result = subprocess.run([node, str(harness)], capture_output=True, text=True, timeout=20)
-    assert result.returncode == 0 and result.stdout.strip() == "ok", result.stderr

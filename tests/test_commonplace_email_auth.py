@@ -234,7 +234,7 @@ def test_fresh_signup_isolation_logout_and_closed_signup_relogin(fresh, monkeypa
     assert counts(client) == (0, 0)
     status, _, page = client.request("/app/")
     # The document stays neutral until the client receives a real identity 401.
-    assert status == 200 and b"Loading Commonplace" in page
+    assert status == 200 and b"Commonplace laden" in page
     assert b'aria-label="Email"' not in page and b'action="/app/auth/email"' not in page
     assert client.ask()[0] == 202
     assert counts(client) == (0, 0)
@@ -323,11 +323,11 @@ def test_prefetch_does_not_consume_link_or_create_account(fresh):
         with client.db._lock:
             return [tuple(row) for row in client.db._conn.execute("SELECT * FROM email_challenges")]
 
-    for stylesheet in ("/app/app.css", "/app/ui.css"):
+    for stylesheet in ("/app/app.css",):
         assert stylesheet.encode() in page
         status, headers, _ = client.request(stylesheet)
         assert status == 200 and "text/css" in headers["Content-Type"]
-    assert client.request("/app/brand/logo-small-dark.svg")[0] == 200
+    assert client.request("/app/icon.svg")[0] == 200
     before = challenge_rows()
     assert len(before) == 1
     for origin_headers in (

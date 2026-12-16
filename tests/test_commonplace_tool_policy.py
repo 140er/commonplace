@@ -4,10 +4,7 @@ The policy is checked once at the gateway's dispatch point. These tests drive re
 REST requests through the gateway and answer Ask-first requests the way the owner does.
 """
 
-import shutil
-import subprocess
 import time
-from pathlib import Path
 
 import pytest
 
@@ -18,7 +15,6 @@ from tests.test_commonplace_board_authority import fresh as fresh_fixture
 from tests.test_commonplace_boards import api, mcp
 
 fresh = fresh_fixture
-HARNESS = Path(__file__).with_name("tool_policy_view.mjs")
 
 
 def set_policy(hub, fresh, **actions):
@@ -525,11 +521,3 @@ def test_a_stored_mode_this_version_does_not_know_only_narrows(hub, fresh):
         hub.db._conn.execute("PRAGMA ignore_check_constraints=OFF")
     assert store.mode(hub.db, fresh.workspace, "task_add") == "off"
     assert not add(hub, fresh.connect("worker"))[0]
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_the_settings_section_renders_and_saves():
-    result = subprocess.run(
-        ["node", str(HARNESS)], capture_output=True, text=True, timeout=60, check=False
-    )
-    assert result.returncode == 0, result.stdout + result.stderr

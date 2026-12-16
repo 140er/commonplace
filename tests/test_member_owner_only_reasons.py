@@ -1,22 +1,7 @@
 """A member is told why an owner-only control is missing, and the server still refuses the write."""
 
-import shutil
-import subprocess
-from pathlib import Path
-
 from tests._commonplace_helpers import hub_fixture  # noqa: F401
 from tests._projects_helpers import projects_hub_fixture  # noqa: F401
-
-HARNESS = Path(__file__).with_name("member_owner_only_reasons.mjs")
-
-
-def test_reason_lines_render_for_members_and_not_for_owners():
-    node = shutil.which("node")
-    assert node, "Node is required for the member reason checks"
-    result = subprocess.run(
-        [node, "--test", str(HARNESS)], capture_output=True, text=True, timeout=30, check=False
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_member_is_still_refused_where_the_ui_only_explains(projects_hub):

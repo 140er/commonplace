@@ -803,7 +803,6 @@ def test_r6_losing_ownership_clears_the_stored_grant(world):
 
 
 def test_r7_consent_copy_has_one_source_and_names_the_scope(world):
-    from pathlib import Path
 
     w = world
     grant = oauth_grant(w.hub)
@@ -814,8 +813,6 @@ def test_r7_consent_copy_has_one_source_and_names_the_scope(world):
     status, listing = api(w.hub, w.cookie, "GET", "/api/connections")
     assert status == 200 and listing["decide_consent"] == SCOPE_TEXT
     assert listing["decide_detail"] == SCOPE_DETAIL
-    static = Path(__file__).parents[1] / "commonplace" / "web" / "static" / "agents.js"
-    assert "Needs-me" not in static.read_text()
 
 
 # ── refresh, spellings, runners, other workspaces ──

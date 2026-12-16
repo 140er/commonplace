@@ -1,6 +1,6 @@
 ## previews
 
-- **Paths:** `commonplace/previews/`, `tests/test_previews.py`, `tests/test_previews_account.py`, `tests/test_previews_serving.py`, `tests/test_previews_browser.py`, `commonplace/web/static/cardpreviews.js`, `tests/cardpreviews.mjs`, `tests/test_card_previews_ui.py`, `tests/test_card_previews_browser.py`, `tests/test_previews_round2.py`, `tests/test_previews_delete.py`
+- **Paths:** `commonplace/previews/`, `tests/test_previews.py`, `tests/test_previews_account.py`, `tests/test_previews_serving.py`, `tests/test_previews_round2.py`, `tests/test_previews_delete.py`
 - **Owns:**
 
   - Review round 3 keeps published code inside a script-only sandboxed frame on a small viewer page. Credential shapes are checked before unsafe names can be echoed; quota refusals name Delete files, rows show size, and partial deletion explicitly names the retry. The same card retains its preview section during redraws so a pending action keeps its status and focus.
@@ -10,6 +10,8 @@
   - `bundle.py` checks a bundle before anything is stored (size, file count, paths, entry page, credential-shaped text); `store.py` holds the tables, the limits and the fixed reason texts; `service.py` is publish, stop, reopen and the stop rule; `routes.py` is `/api/previews` for signed-in people; `tools.py` is `preview_publish`, `preview_list` and `preview_stop` for Coworkers; `serving.py` is `GET /p/<id>/<path>`, the files of a ready preview with the isolation headers and the state pages; `links.py` is the short-lived page link (`preview_links`) that stands in for the session for the sandboxed page's own requests.
 
   - `web/static/cardpreviews.js` is the Previews section of the card panel (after Runs): every preview of the card with its state in words, the reason and next step, Open in new tab, Stop and Open again, a note on the 30-minute key and the static limit, the workspace's usage and stop rule, and for the owner a form to change the rule that lives outside the redrawn list, so a redraw keeps it open, with its text and focus.
+
+  - Phase 4 of the rewrite (16 Dec 2026): the previews section of the old card page is no longer served (the app in `web/ui/` replaces the old pages); its view tests go with the old files in the removal pull requests.
 
 - **Promises:**
 

@@ -539,9 +539,9 @@ def test_sensitive_endpoint_ip_limit(surface, method, path):
 
 
 def test_cold_assets_cannot_exhaust_email_signin(surface):
-    # A cold module graph has more reads than the default anonymous allowance.
-    assets = sorted(web.STATIC.glob("*.js"))[: ratelimit.ANONYMOUS.capacity]
-    assert len(assets) == ratelimit.ANONYMOUS.capacity
+    # A cold start (or a few of them) reads more assets than the default anonymous allowance.
+    files = sorted(p for p in web.STATIC.iterdir() if p.is_file())
+    assets = [files[n % len(files)] for n in range(ratelimit.ANONYMOUS.capacity)]
     for asset in assets:
         assert request(surface, "GET", "/app/" + asset.name)[0] == 200
     response = request(

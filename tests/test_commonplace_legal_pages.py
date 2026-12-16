@@ -114,32 +114,6 @@ def test_site_footers_link_to_both_legal_pages(page):
     assert {"/privacy", "/terms"} <= Document(footer).links()
 
 
-def test_rendered_signin_has_legal_navigation_without_changing_email_form():
-    node = shutil.which("node")
-    assert node, "Node is required for the rendered sign-in check"
-    program = """
-      const { readFileSync } = await import('node:fs');
-      const url = s => 'data:text/javascript;base64,' + Buffer.from(s).toString('base64');
-      const api = url(readFileSync('commonplace/web/static/api.js', 'utf8'));
-      const source = readFileSync('commonplace/web/static/signin.js', 'utf8');
-      const { signinView } = await import(url(source.replace('"./api.js"', JSON.stringify(api))));
-      console.log(signinView({ next: '/app/#/settings' }));
-    """
-    html = subprocess.check_output(
-        [node, "--input-type=module", "-e", program], cwd=ROOT, text=True, timeout=10
-    )
-    doc = Document(html)
-    assert {"https://cmmn.dev/privacy", "https://cmmn.dev/terms"} <= doc.links()
-    assert any(
-        tag == "form" and attrs.get("action") == "/app/auth/email" and attrs.get("method") == "post"
-        for tag, attrs in doc.tags
-    )
-    assert any(
-        attrs.get("name") == "next" and attrs.get("value") == "/app/#/settings"
-        for _, attrs in doc.tags
-    )
-
-
 def _port():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))

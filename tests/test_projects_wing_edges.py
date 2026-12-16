@@ -1,13 +1,10 @@
 """Project memory boundary, crash recovery and presentation edge cases."""
 
 import http.client
-import subprocess
-from pathlib import Path
 
 import pytest
 
 from commonplace import control_db
-from commonplace.projects.copy import OWN_WING_EFFECT, SHARED_EXPLAIN
 from commonplace.projects.wing import own_wing
 from tests._projects_helpers import projects_hub_fixture  # noqa: F401
 
@@ -134,37 +131,6 @@ def test_reconcile_preserves_seat_timestamp(h):
     assert own(h)[0] == 200
     seat = next(s for s in h.seats() if s["board"] == "shared-board")
     assert seat["connection_id"] is None and seat["updated_at"] == "2000-01-01T00:00:00Z"
-
-
-def test_memory_ui_choices_messages_and_copy():
-    path = Path(__file__).resolve().parents[1] / "commonplace/web/static/projects.js"
-    script = r"""
-import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
-const ui = await import('data:text/javascript;base64,' + Buffer.from(readFileSync(process.argv[1])).toString('base64'));
-const e = v => String(v ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-const connect = ui.sharedWingHTML({}, e);
-const settings = ui.sharedWingHTML({}, e, {allowShared:false});
-assert.ok(connect.includes('data-wing-choice="shared"'));
-assert.ok(!settings.includes('data-wing-choice="shared"'));
-assert.ok(settings.includes('data-wing-choice="own"') && settings.includes('data-wing-choice="cancel"'));
-assert.equal(ui.PROJECT_COPY.ownWingEffect, process.argv[2]);
-assert.equal(ui.PROJECT_COPY.sharedExplain, process.argv[3]);
-assert.equal(ui.ownWingError({error:'wing_changed'}), ui.PROJECT_COPY.wingChanged);
-assert.equal(ui.ownWingError({error:'not_shared'}), ui.PROJECT_COPY.ownWingError);
-assert.ok(ui.ownWingError({error:'wing_in_use',connections:['narrow-me']}).includes('narrow-me'));
-const status = ui.ownWingStatus({changed:true, runner_linked:['runner-id'], affected:[{name:'worker', lost:'read',runner:true}]});
-assert.ok(status.includes(ui.PROJECT_COPY.ownWingDone) && status.includes('runner-id') && status.includes('worker (read; runner-managed)'));
-assert.equal(ui.ownWingStatus({changed:false,runner_linked:[],affected:[]}), '');
-"""
-    result = subprocess.run(
-        ["node", "--input-type=module", "-e", script, str(path), OWN_WING_EFFECT, SHARED_EXPLAIN],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=30,
-    )
-    assert result.returncode == 0, result.stderr
 
 
 def test_connect_seat_cannot_convert_its_board(h):

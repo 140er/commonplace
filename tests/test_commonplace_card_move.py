@@ -3,11 +3,7 @@
 Moving to Review is a plain move (not a question to anyone), a stale version says what happened,
 and every destination the menu offers is one the server accepts (and the reverse)."""
 
-import json
-import shutil
-import subprocess
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 import pytest
 
@@ -15,7 +11,6 @@ from tests._commonplace_helpers import REVIEW_CONTEXT, REVIEW_OPTIONS, hub_fixtu
 from tests.test_commonplace_board_authority import fresh as fresh
 from tests.test_commonplace_boards import api
 
-OPTIONS_SCRIPT = Path(__file__).with_name("card_move_options.mjs")
 STATUS_NAMES = ["Backlog", "Todo", "Doing", "Review", "Done"]
 
 
@@ -121,33 +116,3 @@ def test_a_refused_move_that_is_not_a_version_clash_says_why(hub, fresh):
         and "snoozed" in reply["error"].lower()
         and "current" not in reply
     )
-
-
-def menu_options():
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("node is not installed")
-    result = subprocess.run(
-        [node, str(OPTIONS_SCRIPT)], capture_output=True, text=True, timeout=20, check=True
-    )
-    return json.loads(result.stdout)
-
-
-@pytest.mark.parametrize("status", ["backlog", "todo", "doing", "review", "done"])
-def test_the_menu_lists_every_status_and_the_server_agrees(hub, fresh, status):
-    options = menu_options()[status]
-    assert [o["name"] for o in options] == STATUS_NAMES
-    assert [o["status"] for o in options] == [n.lower() for n in STATUS_NAMES]
-    for option in options:
-        number = card_in(hub, fresh, status)
-        code, reply = patch(hub, fresh, number, status=option["status"])
-        if option.get("disabled") and not option.get("current"):
-            # Listed with its reason, and the server refuses the same move.
-            assert code == 403 and option["note"], (status, option["name"], reply)
-        else:
-            assert code == 200, (status, option["name"], reply)
-            assert fresh.owner.task_show(number)["status"] == option["status"]
-
-
-def test_a_question_waiting_for_the_owner_disables_every_move(hub, fresh):
-    assert all(o["disabled"] for o in menu_options()["asked"])

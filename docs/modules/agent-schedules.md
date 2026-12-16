@@ -1,6 +1,6 @@
 ## agent-schedules
 
-- **Paths:** `commonplace/agent_schedules/`, `commonplace/schedule_time.py`, `commonplace/web/static/agent-schedules.js`, `tests/test_agent_schedules.py`, `tests/test_schedule_time.py`, `tests/agent_schedules_view.mjs`
+- **Paths:** `commonplace/agent_schedules/`, `commonplace/schedule_time.py`, `tests/test_agent_schedules.py`, `tests/test_schedule_time.py`
 - **Owns:**
 
   - Scheduled prompts per agent: an owner gives an agent (a connection) a schedule, a timezone and a prompt, in the control database (`agent_schedules`, `agent_schedule_runs`), through `/api/agent-schedules` and the Scheduled prompts section of Settings.
@@ -8,6 +8,8 @@
   - `schedule_time.py` is the one due-time calculation: validation of the two schedule forms (`{every_minutes}` or a five-field `{cron}`, with an IANA timezone), `next_due` and the stored timestamp form. It has no I/O and no clock, so other features (routines) import it instead of re-deriving due times.
 
   - Delivery uses the existing wake path and no second channel: an owner-authored board message (`space_post`) on the board the agent coordinates, which emits the ordinary `space_message` event that wakes the coordinator and is read with `space_read`. A schedule creates no card.
+
+  - Phase 4 of the rewrite (16 Dec 2026): the agent schedules section of the old Settings page is no longer served (the app in `web/ui/` replaces the old pages); its view tests go with the old files in the removal pull requests.
 
 - **Promises:**
 
