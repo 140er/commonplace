@@ -3,6 +3,8 @@
 - **Paths:** `commonplace/invites.py`, `commonplace/web/invites.py`, `docs/invites.md`
 - **Owns:**
 
+  - The invite join page loads the chat app's `theme.js`, so it follows the light or dark choice (16 Dec 2026).
+
   - Workspace invites: the `workspace_invites` table, making, listing, revoking and accepting an invite, and the list of a person's own memberships (`commonplace/invites.py`).
 
   - The invite routes (`commonplace/web/invites.py`): owner-only `/api/invites`, the `/app/join` page behind an invite link, and `/api/workspaces` with its switch.

@@ -36,7 +36,7 @@ _EMAIL = re.compile(
 _CONFIRMATION = b"""<!doctype html><html lang="en"><head>
 <meta charset="utf-8"><meta name="referrer" content="strict-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sign in - Commonplace</title><link rel="stylesheet" href="/app/app.css">
+<title>Sign in - Commonplace</title><script src="/app/theme.js"></script><link rel="stylesheet" href="/app/app.css">
 </head><body><main class="signin"><a class="brand-home" href="/app/" aria-label="Commonplace">
 <img class="brand-v2" src="/app/icon.svg" alt="Commonplace"></a>
 <h1>Sign in</h1><form method="post"><button class="blockbtn email-confirm" name="confirm"

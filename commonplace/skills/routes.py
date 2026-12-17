@@ -102,7 +102,7 @@ def preview_html(deck):
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>{escape(deck["title"])} · Commonplace skills</title>
-<link rel="stylesheet" href="/app/app.css">
+<script src="/app/theme.js"></script><link rel="stylesheet" href="/app/app.css">
 <link rel="stylesheet" href="/app/skill-deck.css">
 <script src="/app/skill-deck.js" defer></script></head>
 <body class="skill-deck" data-deck="{escape(deck["id"])}"><header>

@@ -3,6 +3,8 @@
 - **Paths:** `.claude/`, `AGENTS.md`, `CHANGELOG.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `HUB-DESIGN.md`, `INSPIRATION-REPOS.md`, `LICENSE`, `MISSION.md`, `PRODUCT-DESIGN.md`, `README.md`, `REPORT.md`, `REVIEW.md`, `ROADMAP.md`, `SECURITY.md`, `openarena-claim.txt`, `design/`, `docs/`
 - **Owns:**
 
+  - `docs/rewrite/dark-mode/`: screenshots of every app screen in light and dark at phone size (16 Dec 2026).
+
   - `docs/commonplace-release-gate.md` describes the fresh-user release journey for the chats-first app (16 Dec 2026).
 
   - The Commonplace rewrite plan, scope and per-phase evidence in `docs/rewrite/` (Dutch).

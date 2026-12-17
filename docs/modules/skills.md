@@ -3,6 +3,8 @@
 - **Paths:** `commonplace/skills/`
 - **Owns:**
 
+  - The skill deck preview page loads the chat app's `theme.js`, so it follows the light or dark choice (16 Dec 2026).
+
   - Workspace skills exposed through scoped MCP tools and owner-managed routes.
   - Skill bundles: `SKILL.md` plus up to 20 small UTF-8 helper files, stored verbatim by content hash and never run.
   - Shares: the owner serves a skill to the whole workspace or to one project, and revokes it.

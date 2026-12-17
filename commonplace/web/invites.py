@@ -31,7 +31,7 @@ OWNER_REQUIRED = "Sign in as a workspace owner to manage invites"
 _PAGE = """<!doctype html><html lang="en"><head>
 <meta charset="utf-8"><meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{title} - Commonplace</title><link rel="stylesheet" href="/app/app.css">
+<title>{title} - Commonplace</title><script src="/app/theme.js"></script><link rel="stylesheet" href="/app/app.css">
 </head><body><main class="signin"><a class="brand-home" href="/app/" aria-label="Commonplace">
 <img class="brand-v2" src="/app/icon.svg" alt="Commonplace"></a>
 <h1>{title}</h1><p class="lead">{text}</p>{action}</main></body></html>"""
