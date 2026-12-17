@@ -102,9 +102,17 @@ class Instance:
     gateway: object
 
 
+# A cold memory worker takes about twenty seconds to start, and far longer on a loaded
+# machine; the service's own 30-second shutdown bound then cancels the first mirror
+# write. The journey checks that this write lands, so its teardown waits longer.
+HANDOFF_CLOSE_S = 180
+
+
 def close_handoff(gateway):
     handoff = getattr(gateway, "handoff", None)
     if handoff is not None:
+        if handoff.service is not None:
+            handoff.service.close(timeout=HANDOFF_CLOSE_S)
         handoff.close()
 
 

@@ -91,3 +91,12 @@ Tests van oude pagina's die door de omschakeling breken (admin-UI, bundel, boot-
 kaart-UI) gaan in deze stap weg; 60 gemengde tests houden alleen hun API-deel. De oude bestanden zelf staan nog in
 de tree, worden niet meer geserveerd, en verdwijnen in aparte kleine pull requests (GitHub en de gate hebben
 grenzen aan de grootte van een diff). Geraakte tests van deze stap: 1.761 geslaagd.
+
+## Release-journey (deel 3)
+
+`scripts/commonplace_release.py` doorloopt de nieuwe app als nieuwe gebruiker (18 checks: inloggen, chatlijst eerst,
+MCP, import, memory, computer koppelen, chats zichtbaar, versturen en antwoord, oude chat met de
+7-dagenbevestiging, alleen-lezen-sessie, uit- en inloggen, isolatie van een tweede gebruiker, wings, social sign-up,
+limieten). Echte run: exit 0, alle 18 geslaagd. De oude bundler gaat weg. De opruiming van de testinstantie wacht
+nu tot 180 s op een lopende memory-schrijfactie (een koude worker op een drukke machine deed er meer dan 30 s over,
+waardoor de grant-import-test soms faalde).
